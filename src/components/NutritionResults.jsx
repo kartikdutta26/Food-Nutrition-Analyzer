@@ -232,13 +232,11 @@ export default function NutritionResults({
               ))}
             </div>
 
-            <div className="p-4 rounded-2xl bg-gradient-to-r from-teal-50 via-emerald-50 to-teal-50 border border-teal-200/80">
-              <div className="flex items-start gap-3">
-                <InfoIcon />
-                <div>
-                  <p className="text-sm font-black text-slate-900">{isSample ? 'Temporary sample data' : 'Nutrition source'}</p>
-                  <p className="text-xs text-slate-600 mt-1">{meal.notice || (isSample ? 'These values are for demonstration only and are not verified nutrition data or AI analysis.' : 'Nutrition supplied by the backend.')}</p>
-                </div>
+            <div className="quick-insight-panel p-4 rounded-2xl flex items-start gap-3">
+              <InfoIcon />
+              <div>
+                <span className="quick-insight-label text-xs font-black uppercase tracking-wide">{sourceLabel}</span>
+                <p className="quick-insight-text text-sm font-medium mt-0.5">{meal.notice || (isSample ? 'These values are for demonstration only and are not verified nutrition data.' : 'Nutrition values supplied by the backend.')}</p>
               </div>
             </div>
 
