@@ -8,9 +8,11 @@ import {
   Dumbbell,
   Flame,
   Image as ImageIcon,
+  Heart,
   Layers,
   Leaf,
   PlusCircle,
+  Trash2,
   Sparkles,
   Wheat,
   Droplet,
@@ -18,7 +20,7 @@ import {
 import confetti from 'canvas-confetti';
 import { popButtonVariants } from '../animations/motionVariants';
 import { buildFoodMealRequest } from '../utils/foodLookup';
-import { fetchFoodPhoto } from '../api/client';
+import { fetchFoodImage, fetchFoodPhoto } from '../api/client';
 
 const nutrients = [
   { key: 'calories', label: 'Calories', unit: 'kcal', icon: Flame, color: '#0d9488', text: 'text-slate-800', symbol: '🔥' },
@@ -78,35 +80,42 @@ export default function NutritionResults({
   isLoggingMeal = false,
   canLogMeal = true,
   isAuthenticated = false,
+  expectedUserId,
+  onDeletePhoto,
   onRequireAuth,
   onScanAnother,
   onNavigateToDashboard,
+  isFavorite = false,
+  onToggleFavorite,
+  favoriteError = '',
 }) {
   const [portionMultiplier, setPortionMultiplier] = useState(1);
   const [mealSlot, setMealSlot] = useState('Lunch');
   const [hasLogged, setHasLogged] = useState(false);
-  const [photoState, setPhotoState] = useState({ foodName: '', photo: null, loading: false });
+  const [photoState, setPhotoState] = useState({ foodName: '', photo: null });
+  const [uploadedImage, setUploadedImage] = useState(null);
+  const [uploadedImageErrorState, setUploadedImageErrorState] = useState(null);
+  const [isRemovingUploadedImage, setIsRemovingUploadedImage] = useState(false);
+  const [isTogglingFavorite, setIsTogglingFavorite] = useState(false);
   const selectedFoodName = meal?.name?.trim() || '';
   const hasNutrition = Boolean(meal?.nutrition);
 
   useEffect(() => {
-    if (!selectedFoodName || !hasNutrition) {
-      setPhotoState({ foodName: selectedFoodName, photo: null, loading: false });
+    if (meal?.photo_id || !selectedFoodName || !hasNutrition) {
       return undefined;
     }
 
     const controller = new AbortController();
     let isCurrentSelection = true;
-    setPhotoState({ foodName: selectedFoodName, photo: null, loading: true });
     fetchFoodPhoto(selectedFoodName, { signal: controller.signal })
       .then((photo) => {
         if (isCurrentSelection) {
-          setPhotoState({ foodName: selectedFoodName, photo, loading: false });
+          setPhotoState({ foodName: selectedFoodName, photo });
         }
       })
       .catch((error) => {
         if (isCurrentSelection && error?.name !== 'AbortError') {
-          setPhotoState({ foodName: selectedFoodName, photo: null, loading: false });
+          setPhotoState({ foodName: selectedFoodName, photo: null });
         }
       });
 
@@ -114,14 +123,72 @@ export default function NutritionResults({
       isCurrentSelection = false;
       controller.abort();
     };
-  }, [selectedFoodName, hasNutrition]);
+  }, [selectedFoodName, hasNutrition, meal?.photo_id]);
 
-  const selectedPhoto = photoState.foodName === selectedFoodName ? photoState.photo : null;
-  const photoLoading = photoState.foodName === selectedFoodName && photoState.loading;
+  useEffect(() => {
+    if (!meal?.photo_id || !expectedUserId) return undefined;
+
+    const controller = new AbortController();
+    let objectUrl = '';
+    const requestedPhotoId = meal.photo_id;
+    fetchFoodImage(meal.photo_id, {
+      expectedUserId,
+      signal: controller.signal,
+    })
+      .then((imageBlob) => {
+        if (controller.signal.aborted) return;
+        objectUrl = URL.createObjectURL(imageBlob);
+        setUploadedImage({ photoId: requestedPhotoId, url: objectUrl });
+      })
+      .catch((error) => {
+        if (error?.name !== 'AbortError' && !controller.signal.aborted) {
+          setUploadedImageErrorState({
+            photoId: requestedPhotoId,
+            message: error instanceof Error ? error.message : 'The uploaded image could not be loaded.',
+          });
+        }
+      });
+
+    return () => {
+      controller.abort();
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+  }, [meal?.photo_id, expectedUserId]);
+
+  const uploadedImageUrl = uploadedImage && uploadedImage.photoId === meal?.photo_id
+    ? uploadedImage.url
+    : '';
+  const uploadedImageError = uploadedImageErrorState
+    && uploadedImageErrorState.photoId === meal?.photo_id
+    ? uploadedImageErrorState.message
+    : '';
+  const uploadedImageLoading = Boolean(
+    meal?.photo_id && expectedUserId && !uploadedImageUrl && !uploadedImageError,
+  );
+  const selectedPhoto = !meal?.photo_id && photoState.foodName === selectedFoodName ? photoState.photo : null;
+  const photoLoading = Boolean(
+    !meal?.photo_id && selectedFoodName && hasNutrition
+      && photoState.foodName !== selectedFoodName,
+  );
+
+  const handleRemoveUploadedImage = async () => {
+    if (!meal?.photo_id || !onDeletePhoto) return;
+    setIsRemovingUploadedImage(true);
+    try {
+      await onDeletePhoto(meal.photo_id);
+    } catch (error) {
+      setUploadedImageErrorState({
+        photoId: meal.photo_id,
+        message: error instanceof Error ? error.message : 'The uploaded image could not be removed.',
+      });
+    } finally {
+      setIsRemovingUploadedImage(false);
+    }
+  };
 
   const handlePhotoError = () => {
     setPhotoState((current) => current.foodName === selectedFoodName
-      ? { foodName: selectedFoodName, photo: null, loading: false }
+      ? { foodName: selectedFoodName, photo: null }
       : current);
   };
 
@@ -154,6 +221,16 @@ export default function NutritionResults({
     confetti({ particleCount: 65, spread: 65, origin: { y: 0.7 }, colors: ['#0d9488', '#14b8a6', '#5eead4', '#10b981', '#f59e0b'] });
   };
 
+  const handleToggleFavorite = async () => {
+    if (!onToggleFavorite) return;
+    setIsTogglingFavorite(true);
+    try {
+      await onToggleFavorite(meal);
+    } finally {
+      setIsTogglingFavorite(false);
+    }
+  };
+
   return (
     <div className="max-w-5xl mx-auto px-4 sm:px-6 py-10">
       <div className="flex items-center justify-between mb-8">
@@ -168,7 +245,27 @@ export default function NutritionResults({
       <div className="bg-white rounded-3xl p-6 sm:p-8 border border-teal-100 shadow-card-soft mb-8">
         <div className="grid grid-cols-1 md:grid-cols-12 gap-6 items-center">
           <div className="md:col-span-4 relative rounded-2xl overflow-hidden aspect-square border border-teal-200 shadow-md bg-gradient-to-br from-teal-50 to-emerald-100 flex items-center justify-center">
-            {selectedPhoto?.image_url ? (
+            {uploadedImageUrl ? (
+              <>
+                <img
+                  src={uploadedImageUrl}
+                  alt={`Your uploaded food photo for ${meal.name}`}
+                  className="absolute inset-0 h-full w-full object-cover"
+                />
+                <div className="absolute top-3 left-3 px-2.5 py-1 rounded-full bg-slate-900/80 text-white text-[11px] font-bold">Your uploaded photo</div>
+                {onDeletePhoto && (
+                  <button
+                    type="button"
+                    onClick={handleRemoveUploadedImage}
+                    disabled={isRemovingUploadedImage}
+                    aria-label="Remove uploaded food image"
+                    className="absolute top-3 right-3 inline-flex items-center gap-1.5 rounded-full bg-white/95 px-3 py-2 text-xs font-bold text-rose-700 shadow hover:bg-white disabled:cursor-wait disabled:opacity-60"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />{isRemovingUploadedImage ? 'Removing…' : 'Remove'}
+                  </button>
+                )}
+              </>
+            ) : selectedPhoto?.image_url ? (
               <>
                 <img
                   src={selectedPhoto.image_url}
@@ -184,10 +281,10 @@ export default function NutritionResults({
                   <ImageIcon className="h-10 w-10" aria-hidden="true" />
                 </div>
                 <span className="block text-sm font-bold text-teal-900">
-                  {photoLoading ? 'Finding a food photo…' : 'Food photo unavailable'}
+                  {uploadedImageLoading ? 'Loading your photo…' : photoLoading ? 'Finding a food photo…' : 'Food photo unavailable'}
                 </span>
                 <span className="mt-1 block text-xs text-slate-600">
-                  {photoLoading ? 'Searching Unsplash for a related photograph.' : 'Nutrition lookup does not include a food photo.'}
+                  {uploadedImageLoading ? 'Retrieving it securely for your account.' : photoLoading ? 'Searching Unsplash for a related photograph.' : 'Nutrition lookup does not include a food photo.'}
                 </span>
               </div>
             )}
@@ -216,6 +313,16 @@ export default function NutritionResults({
                 <p className="text-sm text-slate-500 mt-1">FoodData Central ID: <span className="font-semibold">{meal.fdc_id}</span></p>
               )}
               {meal.serving && <p className="text-sm text-slate-500 mt-1">Serving: <span className="font-semibold">{meal.serving.description}</span></p>}
+              {meal.photo_id && !uploadedImageUrl && onDeletePhoto && (
+                <button
+                  type="button"
+                  onClick={handleRemoveUploadedImage}
+                  disabled={isRemovingUploadedImage}
+                  className="mt-3 inline-flex items-center gap-2 rounded-full border border-rose-200 bg-rose-50 px-4 py-2 text-xs font-bold text-rose-800 hover:bg-rose-100 disabled:cursor-wait disabled:opacity-60"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />{isRemovingUploadedImage ? 'Removing image…' : 'Remove uploaded image'}
+                </button>
+              )}
             </div>
 
             <div className="flex flex-wrap items-center gap-3 pt-1">
@@ -311,6 +418,15 @@ export default function NutritionResults({
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-3">
+          <button
+            type="button"
+            onClick={handleToggleFavorite}
+            disabled={isTogglingFavorite}
+            className="inline-flex items-center gap-2 rounded-full border border-rose-200 bg-rose-50 px-4 py-2.5 text-sm font-bold text-rose-800 hover:bg-rose-100 disabled:cursor-wait disabled:opacity-60"
+          >
+            <Heart className={`h-4 w-4 ${isFavorite ? 'fill-current' : ''}`} />
+            {isTogglingFavorite ? 'Saving…' : isFavorite ? 'Remove favorite' : 'Add favorite'}
+          </button>
           {canLogMeal ? (
             <>
               <label className="sr-only" htmlFor="analysis-meal-slot">Meal slot</label>
@@ -335,6 +451,8 @@ export default function NutritionResults({
         </div>
       </div>
       {isSample && portionMultiplier !== 1 && <p className="mt-3 text-right text-xs text-slate-500">Choose 1.0x Standard to log the backend preset serving.</p>}
+      {uploadedImageError && <p role="alert" className="mt-4 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">{uploadedImageError}</p>}
+      {favoriteError && <p role="alert" className="mt-4 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">{favoriteError}</p>}
       {logError && <p role="alert" className="mt-4 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800 flex items-start gap-2"><AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />{logError}</p>}
     </div>
   );

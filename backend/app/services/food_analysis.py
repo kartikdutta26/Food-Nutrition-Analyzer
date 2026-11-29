@@ -52,7 +52,6 @@ SAMPLE_PRESETS = (
 )
 
 PRESETS_BY_ID = {preset.preset_id: preset for preset in SAMPLE_PRESETS}
-PRESETS_BY_NAME = {preset.name.casefold(): preset for preset in SAMPLE_PRESETS}
 
 
 def analyze_food(request: FoodAnalysisRequest) -> FoodAnalysisResponse:
@@ -62,10 +61,7 @@ def analyze_food(request: FoodAnalysisRequest) -> FoodAnalysisResponse:
     elif request.food_name:
         if request.fdc_id is not None:
             return lookup_usda_food(request.food_name, selected_fdc_id=request.fdc_id)
-        preset = PRESETS_BY_NAME.get(" ".join(request.food_name.split()).casefold())
-
-        if preset is None:
-            return lookup_usda_food(request.food_name)
+        return lookup_usda_food(request.food_name)
 
     if preset is None:
         identifier = request.preset_id or request.food_name

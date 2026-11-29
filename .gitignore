@@ -30,6 +30,20 @@ backend/.env
 backend/venv/
 backend/**/__pycache__/
 backend/.pytest_cache/
-.env
-.env.*
-!.env.example
+
+# Python bytecode and test caches
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Agentic AI local configuration and virtual environments
+agentic_ai/.env
+agentic_ai/.venv/
+agentic_ai/venv/
+agentic_ai/**/__pycache__/
+agentic_ai/.pytest_cache/
+agentic_ai/.test-tmp/
+
+# Local process markers
+*.pid
+*.egg-info/

@@ -29,6 +29,11 @@ test('logout invalidates in-flight reads and clears all user-specific values and
     activeMeal: { name: 'private analysis result' },
     todayLog: { meals: [{ id: 'private-meal' }] },
     dailyTotals: { calories: 900 },
+    hydrationDay: { items: [{ id: 'private-water-entry' }], total_ml: 750 },
+    hydrationLoading: true,
+    hydrationError: 'old hydration error',
+    hydrationActionError: 'old hydration action error',
+    hydrationSaving: true,
     dailyLoading: true,
     dailyError: 'old error',
     mealActionError: 'old meal error',
@@ -61,6 +66,7 @@ test('logout invalidates in-flight reads and clears all user-specific values and
   resetPersonalDataState(setters, {
     initialProfile: { name: '', age: '', height: '', weight: '', activityLevel: '', goal: '', waterTarget: '' },
     emptyTotals: { calories: 0, protein: 0, carbs: 0, fats: 0, fiber: 0 },
+    emptyHydration: { items: [], total_ml: 0, target_ml: null, progress_percent: null },
   });
 
   assert.equal(scope.isCurrent(inFlight), false);
@@ -68,6 +74,11 @@ test('logout invalidates in-flight reads and clears all user-specific values and
     activeMeal: null,
     todayLog: { meals: [] },
     dailyTotals: { calories: 0, protein: 0, carbs: 0, fats: 0, fiber: 0 },
+    hydrationDay: { items: [], total_ml: 0, target_ml: null, progress_percent: null },
+    hydrationLoading: false,
+    hydrationError: '',
+    hydrationActionError: '',
+    hydrationSaving: false,
     dailyLoading: false,
     dailyError: '',
     mealActionError: '',

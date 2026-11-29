@@ -1,7 +1,15 @@
+# Install the repository-root Agentic AI package when dependencies are installed
+# from backend/ (the documented FastAPI working directory).
+-e ..
+
 fastapi>=0.115,<1.0
+anyio>=4.0,<5.0
+pydantic>=2.10,<3.0
 uvicorn>=0.30,<1.0
 pymongo>=4.8,<5.0
 python-dotenv>=1.0,<2.0
 certifi>=2024.7.4
 httpx>=0.27,<1.0
 PyJWT[crypto]>=2.10,<3.0
+python-multipart>=0.0.20,<1.0
+Pillow>=10.4,<13.0

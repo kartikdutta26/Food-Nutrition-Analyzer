@@ -23,6 +23,25 @@ test('reads and trims the Supabase URL and publishable key', () => {
   });
 });
 
+test('accepts HTTP Supabase configuration for localhost development', () => {
+  const config = getSupabaseConfig({
+    VITE_SUPABASE_URL: ' http://localhost:54321/ ',
+    VITE_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_test-value',
+  });
+
+  assert.equal(config.url, 'http://localhost:54321');
+});
+
+test('requires the canonical frontend publishable-key variable', () => {
+  assert.throws(
+    () => getSupabaseConfig({
+      VITE_SUPABASE_URL: 'https://project.supabase.co',
+      VITE_SUPABASE_ANON_KEY: 'legacy-anon-test-value',
+    }),
+    /VITE_SUPABASE_PUBLISHABLE_KEY/,
+  );
+});
+
 test('normalizes the REST endpoint URL back to the Supabase project root', () => {
   const config = getSupabaseConfig({
     VITE_SUPABASE_URL: ' https://project.supabase.co/rest/v1/ ',
@@ -45,6 +64,16 @@ test('rejects unrelated nested paths and query parameters in the Supabase projec
       /project URL, not a nested service endpoint/,
     );
   }
+});
+
+test('rejects insecure HTTP URLs for remote Supabase projects', () => {
+  assert.throws(
+    () => getSupabaseConfig({
+      VITE_SUPABASE_URL: 'http://project.supabase.co',
+      VITE_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_test-value',
+    }),
+    /must use HTTPS except for localhost development/,
+  );
 });
 
 test('reports missing Supabase variable names without echoing other configured values', () => {

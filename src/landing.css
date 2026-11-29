@@ -1010,3 +1010,292 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   .app-shell--home .recommendation-card,
   .app-shell--home .journey-panel { animation: none; }
 }
+
+/* Final homepage polish */
+.ambient-backdrop--food {
+  background:
+    radial-gradient(ellipse at 50% 24%, rgba(104, 68, 145, .28), transparent 48%),
+    radial-gradient(ellipse at 50% 88%, rgba(76, 48, 110, .22), transparent 44%),
+    linear-gradient(180deg, rgba(13, 9, 17, .62), rgba(15, 10, 21, .58) 48%, rgba(12, 8, 18, .72)),
+    linear-gradient(90deg, rgba(22, 10, 33, .38), rgba(12, 9, 16, .08) 52%, rgba(24, 11, 34, .31)),
+    url('/nutriai-page-background.png') center / cover no-repeat;
+}
+.app-shell--home .site-header { padding: 12px clamp(14px, 2.5vw, 34px) 0; }
+.app-shell--home .site-header .nav-bar {
+  border-color: rgba(237, 224, 255, .24);
+  background: rgba(19, 13, 27, .56);
+  box-shadow: 0 14px 38px rgba(0, 0, 0, .24), inset 0 1px 0 rgba(255, 255, 255, .15);
+  -webkit-backdrop-filter: blur(24px) saturate(145%);
+  backdrop-filter: blur(24px) saturate(145%);
+}
+.app-shell--home .desktop-nav { border-color: rgba(245, 237, 255, .15); background: rgba(5, 3, 9, .24); }
+.app-shell--home .nav-link { transition: color .2s ease, background .2s ease, box-shadow .2s ease, transform .2s ease; }
+.app-shell--home .nav-link:hover { transform: translateY(-1px); }
+.app-shell--home .nav-link.is-active {
+  background: rgba(185, 148, 245, .23);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, .2), inset 0 1px 0 rgba(255, 255, 255, .16);
+}
+.app-shell--home .nav-link:focus-visible,
+.app-shell--home .profile-shortcut:focus-visible,
+.app-shell--home .nav-cta:focus-visible,
+.app-shell--home .mobile-menu-toggle:focus-visible {
+  outline: 2px solid #e3d0ff;
+  outline-offset: 3px;
+}
+.app-shell--home .hero-section {
+  min-height: min(790px, calc(100svh - 84px));
+  padding-block: clamp(48px, 7vh, 78px) 68px;
+}
+.app-shell--home .hero-copy { position: relative; isolation: isolate; padding-block: 34px; }
+.app-shell--home .hero-copy::before {
+  position: absolute;
+  z-index: -1;
+  inset: -6% -11%;
+  border-radius: 50%;
+  background: radial-gradient(ellipse, rgba(13, 8, 19, .4), rgba(13, 8, 19, .18) 48%, transparent 75%);
+  content: '';
+  pointer-events: none;
+}
+.app-shell--home .hero-brand { margin-top: 18px; font-size: clamp(56px, 6vw, 76px); }
+.app-shell--home .hero-title {
+  margin: 12px 0 17px;
+  font-size: clamp(58px, 6.8vw, 88px);
+  letter-spacing: -.065em;
+  line-height: .98;
+}
+.app-shell--home .hero-subtitle { font-size: clamp(21px, 2.5vw, 30px); line-height: 1.25; }
+.app-shell--home .hero-description { max-width: 600px; margin-top: 16px; font-size: 15px; line-height: 1.8; }
+.app-shell--home .hero-actions { gap: 14px; margin-top: 29px; }
+.app-shell--home .hero-actions .button { min-height: 52px; padding-inline: 22px; font-size: 12px; }
+.app-shell--home .hero-actions .button-primary svg:last-child { transition: transform .2s ease; }
+.app-shell--home .hero-actions .button-primary:hover svg:last-child { transform: translateX(3px); }
+.app-shell--home .hero-actions .button:focus-visible { outline: 2px solid #e3d0ff; outline-offset: 4px; }
+.app-shell--home .hero-proof { margin-top: 25px; }
+
+@media (max-width: 800px) {
+  .app-shell--home .hero-section { min-height: min(720px, calc(100svh - 72px)); padding-block: 48px 58px; }
+  .app-shell--home .hero-copy { padding-block: 24px; }
+  .app-shell--home .hero-description { max-width: 560px; }
+}
+@media (max-width: 560px) {
+  .app-shell--home .site-header { padding: 9px 10px 0; }
+  .app-shell--home .site-header .nav-bar { background: rgba(19, 13, 27, .7); }
+  .app-shell--home .hero-section { min-height: 0; padding-block: 38px 54px; }
+  .app-shell--home .hero-copy { padding-block: 18px; }
+  .app-shell--home .hero-brand { margin-top: 15px; font-size: clamp(48px, 12vw, 64px); }
+  .app-shell--home .hero-title { margin-block: 10px 14px; font-size: clamp(42px, 10.8vw, 58px); }
+  .app-shell--home .hero-subtitle { font-size: clamp(19px, 5.3vw, 23px); }
+  .app-shell--home .hero-description { margin-top: 13px; font-size: 13px; }
+  .app-shell--home .hero-actions { gap: 10px; margin-top: 22px; }
+  .app-shell--home .hero-actions .button { width: min(100%, 330px); min-height: 48px; padding-inline: 16px; }
+  .app-shell--home .hero-proof { margin-top: 20px; }
+}
+
+/* Nutrition trend analytics surfaces */
+.app-shell:not(.app-shell--home) .app-main .nutrition-trends-section {
+  padding: clamp(20px, 3vw, 34px);
+  border: 1px solid rgba(221, 201, 255, .16);
+  border-radius: 28px;
+  color: rgba(248, 243, 255, .9);
+  background: linear-gradient(145deg, rgba(32, 22, 43, .84), rgba(22, 15, 30, .9));
+  box-shadow: 0 20px 48px rgba(0, 0, 0, .26), inset 0 1px 0 rgba(255, 255, 255, .07);
+  -webkit-backdrop-filter: blur(20px) saturate(120%);
+  backdrop-filter: blur(20px) saturate(120%);
+}
+.app-shell:not(.app-shell--home) .nutrition-trends-header {
+  align-items: center;
+  gap: 18px;
+  padding-bottom: 22px;
+  border-color: rgba(255, 255, 255, .1);
+}
+.app-shell:not(.app-shell--home) .nutrition-trends-eyebrow {
+  border-color: rgba(202, 174, 245, .2);
+  color: #d5c0f2;
+  background: rgba(132, 91, 184, .14);
+}
+.app-shell:not(.app-shell--home) .nutrition-trends-eyebrow svg { color: #c6a4f2; }
+.app-shell:not(.app-shell--home) .nutrition-trends-title { color: #fbf8ff; font-size: clamp(22px, 2.4vw, 28px); }
+.app-shell:not(.app-shell--home) .nutrition-trends-subtitle { margin-top: 6px; color: rgba(225, 215, 238, .68); line-height: 1.6; }
+.app-shell:not(.app-shell--home) .trend-period-selector {
+  flex: 0 0 auto;
+  border-color: rgba(221, 201, 255, .14);
+  border-radius: 14px;
+  background: rgba(10, 7, 15, .26);
+}
+.app-shell:not(.app-shell--home) .trend-period-button {
+  min-height: 36px;
+  padding: 0 13px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  color: rgba(228, 217, 241, .72);
+  background: transparent;
+  white-space: nowrap;
+  transition: color .18s ease, background .18s ease, box-shadow .18s ease, border-color .18s ease;
+}
+.app-shell:not(.app-shell--home) .trend-period-button:hover { color: #fff; background: rgba(174, 137, 225, .1); }
+.app-shell:not(.app-shell--home) .trend-period-button.is-active {
+  border-color: rgba(221, 201, 255, .16);
+  color: #fff;
+  background: linear-gradient(145deg, rgba(132, 91, 184, .38), rgba(92, 58, 126, .32));
+  box-shadow: 0 5px 14px rgba(0, 0, 0, .2), inset 0 1px 0 rgba(255, 255, 255, .12);
+}
+.app-shell:not(.app-shell--home) .trend-period-button:focus-visible {
+  outline: 2px solid #d9c1fb;
+  outline-offset: 2px;
+}
+.app-shell:not(.app-shell--home) .trend-loading-state,
+.app-shell:not(.app-shell--home) .trend-empty-state {
+  border-color: rgba(221, 201, 255, .18);
+  color: rgba(235, 226, 246, .76);
+  background: rgba(132, 91, 184, .08);
+}
+.app-shell:not(.app-shell--home) .trend-empty-state { border-style: dashed; }
+.app-shell:not(.app-shell--home) .trend-metrics-grid {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 12px;
+}
+.app-shell:not(.app-shell--home) .trend-metric-card {
+  display: flex;
+  min-width: 0;
+  min-height: 142px;
+  flex-direction: column;
+  padding: 16px;
+  border-color: rgba(255, 255, 255, .09);
+  border-radius: 19px;
+  background: linear-gradient(145deg, rgba(47, 34, 60, .68), rgba(31, 22, 41, .76));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .055);
+  transition: transform .2s ease, border-color .2s ease, background .2s ease;
+}
+.app-shell:not(.app-shell--home) .trend-metric-card:hover {
+  transform: translateY(-2px);
+  border-color: rgba(221, 201, 255, .2);
+  background: linear-gradient(145deg, rgba(53, 38, 68, .76), rgba(34, 24, 45, .84));
+}
+.app-shell:not(.app-shell--home) .trend-metric-card > div:first-child {
+  min-height: 34px;
+  gap: 8px;
+  color: rgba(222, 211, 237, .76);
+  font-size: 10px;
+  letter-spacing: .1em;
+}
+.app-shell:not(.app-shell--home) .trend-metric-card > div:first-child svg {
+  box-sizing: content-box;
+  width: 16px;
+  height: 16px;
+  flex: 0 0 16px;
+  padding: 8px;
+  border: 1px solid rgba(255, 255, 255, .08);
+  border-radius: 11px;
+}
+.app-shell:not(.app-shell--home) .trend-metric-card--calories > div:first-child svg { color: #d6baff; background: rgba(155, 112, 207, .17); }
+.app-shell:not(.app-shell--home) .trend-metric-card--protein > div:first-child svg { color: #a9dfc7; background: rgba(81, 151, 120, .14); }
+.app-shell:not(.app-shell--home) .trend-metric-card--carbs > div:first-child svg { color: #e8ca8f; background: rgba(166, 127, 63, .14); }
+.app-shell:not(.app-shell--home) .trend-metric-card--fats > div:first-child svg { color: #e7a9b7; background: rgba(165, 86, 112, .14); }
+.app-shell:not(.app-shell--home) .trend-metric-card--fiber > div:first-child svg { color: #9dd9de; background: rgba(63, 139, 146, .14); }
+.app-shell:not(.app-shell--home) .trend-metric-card > p:first-of-type {
+  margin-top: 12px;
+  color: #fbf8ff;
+  font-size: clamp(21px, 2vw, 27px);
+  font-weight: 800;
+  letter-spacing: -.045em;
+  line-height: 1.15;
+  white-space: nowrap;
+}
+.app-shell:not(.app-shell--home) .trend-metric-card > p:first-of-type span {
+  color: rgba(221, 210, 236, .62);
+  font-size: 10px;
+  font-weight: 650;
+  letter-spacing: 0;
+}
+.app-shell:not(.app-shell--home) .trend-metric-card > p:last-child {
+  margin-top: auto;
+  padding-top: 8px;
+  color: rgba(218, 207, 232, .62);
+  font-size: 10px;
+  line-height: 1.5;
+}
+.app-shell:not(.app-shell--home) .trend-chart-card {
+  padding: clamp(16px, 2.4vw, 25px);
+  border-color: rgba(221, 201, 255, .12);
+  border-radius: 22px;
+  background: linear-gradient(145deg, rgba(14, 10, 20, .55), rgba(32, 22, 43, .58));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .04);
+}
+.app-shell:not(.app-shell--home) .trend-chart-header { flex-wrap: wrap; gap: 10px 16px; color: rgba(244, 237, 251, .88); }
+.app-shell:not(.app-shell--home) .trend-chart-heading { min-width: 0; color: #f3edfb; font-size: 12px; }
+.app-shell:not(.app-shell--home) .trend-chart-heading svg { flex: 0 0 auto; color: #c9a8f3; }
+.app-shell:not(.app-shell--home) .trend-logged-count {
+  border: 1px solid rgba(203, 176, 240, .14);
+  border-radius: 999px;
+  padding: 6px 10px;
+  color: #d8c2f4;
+  background: rgba(132, 91, 184, .12);
+  white-space: nowrap;
+}
+.app-shell:not(.app-shell--home) .trend-chart-viewport {
+  width: 100%;
+  overflow-x: auto;
+  overscroll-behavior-inline: contain;
+  scrollbar-color: rgba(177, 145, 215, .48) rgba(255, 255, 255, .04);
+  scrollbar-width: thin;
+}
+.app-shell:not(.app-shell--home) .trend-chart-plot {
+  height: 218px;
+  align-items: stretch;
+  gap: clamp(4px, .8vw, 10px);
+  padding: 12px 8px 8px;
+  border-color: rgba(223, 207, 242, .2);
+  background: repeating-linear-gradient(to top, transparent 0, transparent calc(25% - 1px), rgba(226, 211, 244, .055) calc(25% - 1px), rgba(226, 211, 244, .055) 25%);
+}
+.app-shell:not(.app-shell--home) .trend-chart-plot--14 { min-width: 590px; }
+.app-shell:not(.app-shell--home) .trend-chart-plot--30 { min-width: 820px; }
+.app-shell:not(.app-shell--home) .trend-chart-day { min-width: 0; }
+.app-shell:not(.app-shell--home) .trend-chart-day > div {
+  min-height: 0;
+  flex: 1 1 auto;
+  height: auto;
+}
+.app-shell:not(.app-shell--home) .trend-chart-bar {
+  border-radius: 7px 7px 3px 3px;
+  transition: height .25s ease, filter .18s ease, transform .18s ease;
+}
+.app-shell:not(.app-shell--home) .trend-chart-bar.has-data {
+  background: linear-gradient(180deg, #d7c0ff 0%, #a57ad8 52%, #704a9d 100%);
+  box-shadow: 0 5px 14px rgba(126, 82, 177, .16), inset 0 1px 0 rgba(255, 255, 255, .3);
+}
+.app-shell:not(.app-shell--home) .trend-chart-bar.has-data.is-current {
+  background: linear-gradient(180deg, #eadcff 0%, #bd9aef 48%, #825bb0 100%);
+  box-shadow: 0 0 0 1px rgba(224, 203, 255, .48), 0 0 20px rgba(173, 132, 223, .2), inset 0 1px 0 rgba(255, 255, 255, .42);
+}
+.app-shell:not(.app-shell--home) .trend-chart-bar.no-data {
+  min-height: 3px;
+  border: 1px dashed rgba(208, 187, 233, .3);
+  background: rgba(132, 103, 161, .13);
+}
+.app-shell:not(.app-shell--home) .trend-chart-day.has-data:hover .trend-chart-bar { filter: brightness(1.13); transform: scaleX(1.06); }
+.app-shell:not(.app-shell--home) .trend-chart-date { flex: 0 0 auto; color: rgba(221, 210, 236, .58); font-size: 10px; }
+.app-shell:not(.app-shell--home) .trend-chart-date.is-current { color: #e5d4fc; font-weight: 850; }
+.app-shell:not(.app-shell--home) .trend-chart-footer { flex-wrap: wrap; gap: 8px 12px; color: rgba(219, 207, 234, .58); }
+.app-shell:not(.app-shell--home) .trend-chart-target { color: #d6baff; }
+
+@media (max-width: 1050px) {
+  .app-shell:not(.app-shell--home) .trend-metrics-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (max-width: 680px) {
+  .app-shell:not(.app-shell--home) .nutrition-trends-section { padding: 19px; border-radius: 24px; }
+  .app-shell:not(.app-shell--home) .nutrition-trends-header { align-items: stretch; gap: 14px; padding-bottom: 17px; }
+  .app-shell:not(.app-shell--home) .trend-period-selector { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); width: 100%; }
+  .app-shell:not(.app-shell--home) .trend-period-button { padding-inline: 8px; }
+  .app-shell:not(.app-shell--home) .trend-metrics-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }
+  .app-shell:not(.app-shell--home) .trend-metric-card { min-height: 136px; padding: 13px; }
+  .app-shell:not(.app-shell--home) .trend-metric-card > div:first-child { gap: 6px; font-size: 9px; letter-spacing: .07em; }
+  .app-shell:not(.app-shell--home) .trend-metric-card > div:first-child svg { width: 14px; height: 14px; flex-basis: 14px; padding: 7px; }
+  .app-shell:not(.app-shell--home) .trend-chart-card { padding: 15px; }
+  .app-shell:not(.app-shell--home) .trend-chart-header { align-items: flex-start; }
+  .app-shell:not(.app-shell--home) .trend-chart-heading { font-size: 11px; line-height: 1.5; }
+  .app-shell:not(.app-shell--home) .trend-chart-footer { justify-content: center; font-size: 10px; }
+}
+@media (max-width: 380px) {
+  .app-shell:not(.app-shell--home) .nutrition-trends-section { padding: 15px; }
+  .app-shell:not(.app-shell--home) .trend-metrics-grid { grid-template-columns: 1fr; }
+}

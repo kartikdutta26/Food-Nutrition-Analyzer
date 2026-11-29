@@ -19,9 +19,32 @@ export function buildFoodLookupRequest(foodName) {
   return normalizedName ? { food_name: normalizedName } : null;
 }
 
+export function buildFoodSuggestionLookup(foodName, suggestion) {
+  const lookup = buildFoodLookupRequest(foodName);
+  const fdcId = Number(suggestion?.fdc_id);
+  return lookup && Number.isInteger(fdcId) && fdcId > 0
+    ? { ...lookup, fdc_id: fdcId }
+    : null;
+}
+
 export function submitFoodNameLookup(foodName, onAnalyzeFood, options) {
   const lookup = buildFoodLookupRequest(foodName);
   return lookup ? onAnalyzeFood(lookup, options) : Promise.resolve(null);
+}
+
+export async function executeFoodLookupRequest(
+  lookup,
+  onAnalyzeFood,
+  { signal, onLoadingChange, isCurrent = () => true } = {},
+) {
+  onLoadingChange?.(true);
+  try {
+    return lookup.preset_id != null || lookup.fdc_id != null
+      ? await onAnalyzeFood(lookup, { signal })
+      : await submitFoodNameLookup(lookup.food_name, onAnalyzeFood, { signal });
+  } finally {
+    if (isCurrent()) onLoadingChange?.(false);
+  }
 }
 
 export function getFoodMatchChoices(result) {
@@ -38,8 +61,13 @@ export function getFoodMatchChoices(result) {
 }
 
 export function buildFoodMealRequest(meal, mealSlot, nutrition, portionMultiplier = 1) {
+  const photoAssociation = typeof meal?.photo_id === 'string'
+    && /^[0-9a-f]{24}$/i.test(meal.photo_id)
+    ? { photo_id: meal.photo_id }
+    : {};
+
   if (meal?.data_source === 'sample_preset' && meal.preset_id) {
-    return { preset_id: meal.preset_id, meal_slot: mealSlot };
+    return { preset_id: meal.preset_id, meal_slot: mealSlot, ...photoAssociation };
   }
 
   if (
@@ -63,6 +91,7 @@ export function buildFoodMealRequest(meal, mealSlot, nutrition, portionMultiplie
     nutrition,
     data_source: 'usda_food_data_central',
     fdc_id: Number(meal.fdc_id),
+    ...photoAssociation,
     serving: {
       description: multiplier === 1
         ? serving.description

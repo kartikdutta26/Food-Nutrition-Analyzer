@@ -1,4 +1,5 @@
 import logging
+import time
 from datetime import UTC, datetime
 
 import httpx
@@ -7,6 +8,21 @@ from fastapi.testclient import TestClient
 from pymongo.errors import ConfigurationError, PyMongoError
 
 from app.main import create_app
+
+
+@pytest.fixture(autouse=True)
+def adapt_usda_post_to_existing_test_get_mocks(monkeypatch):
+    """Route documented USDA POST searches through tests' existing get mocks."""
+    def post_with_get_mock(url, *, params, json, timeout):
+        combined_params = list(params.items()) if isinstance(params, dict) else list(params)
+        for name, value in json.items():
+            if isinstance(value, list):
+                combined_params.extend((name, item) for item in value)
+            else:
+                combined_params.append((name, value))
+        return httpx.get(url, params=combined_params, timeout=timeout)
+
+    monkeypatch.setattr("app.services.usda.httpx.post", post_with_get_mock)
 
 
 def validation_errors(response):
@@ -62,7 +78,7 @@ def test_atlas_srv_startup_error_is_diagnostic_and_redacted(monkeypatch, caplog)
 def test_food_analysis_returns_labeled_sample_preset(client):
     response = client.post(
         "/api/food/analyze",
-        json={"food_name": "  paneer rice bowl  "},
+        json={"preset_id": "paneer-rice"},
     )
     assert response.status_code == 200
     result = response.json()
@@ -70,6 +86,31 @@ def test_food_analysis_returns_labeled_sample_preset(client):
     assert result["nutrition"]["calories"] == 620
     assert result["data_source"] == "sample_preset"
     assert "sample" in result["notice"].lower()
+
+
+def test_manual_lookup_never_falls_back_to_a_sample_preset(client, monkeypatch):
+    monkeypatch.delenv("USDA_API_KEY", raising=False)
+
+    response = client.post(
+        "/api/food/analyze",
+        json={"food_name": "Paneer Rice Bowl"},
+    )
+
+    assert response.status_code == 503
+    assert "USDA_API_KEY" in response.json()["detail"]
+
+
+def test_food_analysis_enforces_an_overall_deadline(client, monkeypatch):
+    monkeypatch.setattr("app.api.food.ANALYSIS_TOTAL_TIMEOUT_SECONDS", 0.02)
+
+    def slow_lookup(_request):
+        time.sleep(0.2)
+
+    monkeypatch.setattr("app.api.food.analyze_food", slow_lookup)
+    response = client.post("/api/food/analyze", json={"food_name": "burger"})
+
+    assert response.status_code == 504
+    assert "exceeded its time limit" in response.json()["detail"]
 
 
 def test_food_analysis_rejects_unsupported_food(client, monkeypatch):
@@ -150,7 +191,140 @@ def test_food_analysis_uses_usda_food_data_central_and_returns_serving(
     assert "test-key-do-not-return" not in response.text
     assert len(calls) == 2
     assert calls[0][1][0] == ("api_key", "test-key-do-not-return")
+    assert [value for key, value in calls[0][1] if key == "dataType"] == [
+        "Foundation",
+        "SR Legacy",
+        "Survey (FNDDS)",
+    ]
     assert calls[0][2] == 8.0
+
+
+def test_food_search_returns_usda_suggestions_without_loading_details(client, monkeypatch):
+    monkeypatch.setenv("USDA_API_KEY", "test-key")
+    calls = []
+    monkeypatch.setattr(
+        "app.services.usda.httpx.get",
+        lambda url, **kwargs: (
+            calls.append((url, kwargs["params"]))
+            or _fdc_response({
+                "foods": [
+                    {"fdcId": 501, "description": "Veggie burger, on bun", "dataType": "Survey (FNDDS)"},
+                    {"fdcId": 502, "description": "Hamburger, cooked", "dataType": "Foundation"},
+                ],
+            })
+        ),
+    )
+
+    response = client.get("/api/food/search", params={"query": "burger"})
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "items": [
+            {"fdc_id": 501, "name": "Veggie burger, on bun", "category": "Survey (FNDDS)"},
+            {"fdc_id": 502, "name": "Hamburger, cooked", "category": "Foundation"},
+        ],
+    }
+    assert len(calls) == 1
+    assert calls[0][0].endswith("/foods/search")
+    assert [value for key, value in calls[0][1] if key == "dataType"] == [
+        "Foundation",
+        "SR Legacy",
+        "Survey (FNDDS)",
+    ]
+
+
+def test_usda_search_uses_documented_post_json_array_for_data_types(monkeypatch):
+    from app.services.usda import search_usda_foods
+
+    monkeypatch.setenv("USDA_API_KEY", "test-key")
+    captured = {}
+
+    def fake_post(url, *, params, json, timeout):
+        captured.update(url=url, params=params, json=json, timeout=timeout)
+        return _fdc_response({"foods": []})
+
+    monkeypatch.setattr("app.services.usda.httpx.post", fake_post)
+    assert search_usda_foods("burger") == []
+
+    assert captured["url"].endswith("/foods/search")
+    assert captured["params"] == [("api_key", "test-key")]
+    assert captured["json"] == {
+        "query": "burger",
+        "pageSize": 25,
+        "dataType": ["Foundation", "SR Legacy", "Survey (FNDDS)"],
+    }
+    assert captured["timeout"] == 8.0
+
+
+def test_food_search_returns_an_empty_list_for_no_usda_matches(client, monkeypatch):
+    monkeypatch.setenv("USDA_API_KEY", "test-key")
+    monkeypatch.setattr(
+        "app.services.usda.httpx.get",
+        lambda *args, **kwargs: _fdc_response({"foods": []}),
+    )
+
+    response = client.get("/api/food/search", params={"query": "zzzzfood"})
+
+    assert response.status_code == 200
+    assert response.json() == {"items": []}
+
+
+def test_food_search_validates_query_and_reports_missing_key(client, monkeypatch):
+    monkeypatch.delenv("USDA_API_KEY", raising=False)
+    too_short = client.get("/api/food/search", params={"query": "a"})
+    missing_key = client.get("/api/food/search", params={"query": "apple"})
+
+    assert too_short.status_code == 422
+    assert missing_key.status_code == 503
+    assert "USDA_API_KEY" in missing_key.json()["detail"]
+
+
+def test_invalid_usda_key_diagnostic_is_sanitized(client, monkeypatch, caplog):
+    monkeypatch.setenv("USDA_API_KEY", "synthetic-secret-key")
+    request = httpx.Request("GET", "https://api.nal.usda.gov/fdc/v1/foods/search")
+    upstream_response = httpx.Response(
+        400,
+        json={"message": "Invalid API key: synthetic-secret-key"},
+        request=request,
+    )
+    monkeypatch.setattr(
+        "app.services.usda.httpx.get",
+        lambda *args, **kwargs: upstream_response,
+    )
+
+    with caplog.at_level("WARNING", logger="app.services.usda"):
+        response = client.get("/api/food/search", params={"query": "apple"})
+
+    assert response.status_code == 503
+    assert "synthetic-secret-key" not in caplog.text
+    assert "synthetic-secret-key" not in response.text
+    assert "operation=search status=400 error_category=invalid_api_key" in caplog.text
+
+
+@pytest.mark.parametrize(
+    ("error", "category", "status"),
+    [
+        (httpx.ConnectError("Name or service not known synthetic-secret"), "dns", 502),
+        (httpx.ConnectError("SSL certificate verify failed synthetic-secret"), "ssl", 502),
+        (httpx.ConnectTimeout("synthetic-secret"), "timeout", 504),
+    ],
+)
+def test_usda_network_diagnostics_log_safe_categories(
+    client, monkeypatch, caplog, error, category, status
+):
+    monkeypatch.setenv("USDA_API_KEY", "synthetic-secret")
+    monkeypatch.setattr(
+        "app.services.usda.httpx.get",
+        lambda *args, **kwargs: (_ for _ in ()).throw(error),
+    )
+
+    with caplog.at_level("WARNING", logger="app.services.usda"):
+        response = client.get("/api/food/search", params={"query": "apple"})
+
+    assert response.status_code == status
+    assert f"operation=search status=none error_category={category}" in caplog.text
+    assert "synthetic-secret" not in caplog.text
+    assert "synthetic-secret" not in response.text
 
 
 def test_usda_analysis_uses_100g_and_keeps_unreported_fiber_null(client, monkeypatch):
@@ -319,6 +493,13 @@ def test_food_analysis_returns_match_choices_and_fetches_selected_usda_food(
         "description": "1 cup (225 g)",
         "gram_weight": 225,
     }
+    assert selected.json()["nutrition"] == {
+        "calories": 200.25,
+        "protein": 2.475,
+        "carbs": 51.3,
+        "fats": 0.675,
+        "fiber": None,
+    }
 
 
 def test_usda_analysis_handles_missing_key_timeout_and_no_match(client, monkeypatch):
@@ -371,18 +552,34 @@ def test_usda_name_matching_handles_common_plural_food_names():
     assert _candidate_matches_query("banana powder", banana_powder)
 
 
-def test_usda_analysis_handles_upstream_api_errors_without_details(client, monkeypatch):
+def test_usda_analysis_handles_upstream_api_errors_without_details(client, monkeypatch, caplog):
     monkeypatch.setenv("USDA_API_KEY", "test-key")
     monkeypatch.setattr(
         "app.services.usda.httpx.get",
         lambda *args, **kwargs: _fdc_response({"message": "private upstream response"}, 429),
     )
 
-    response = client.post("/api/food/analyze", json={"food_name": "apple"})
+    with caplog.at_level("WARNING", logger="app.services.usda"):
+        response = client.post("/api/food/analyze", json={"food_name": "apple"})
 
     assert response.status_code == 503
     assert "could not complete the lookup" in response.json()["detail"]
     assert "private upstream response" not in response.text
+    assert "operation=search status=429 error_category=rate_limited" in caplog.text
+    assert "private upstream response" not in caplog.text
+
+
+def test_usda_analysis_rejects_malformed_search_response(client, monkeypatch):
+    monkeypatch.setenv("USDA_API_KEY", "test-key")
+    monkeypatch.setattr(
+        "app.services.usda.httpx.get",
+        lambda *args, **kwargs: _fdc_response({"unexpected": []}),
+    )
+
+    response = client.post("/api/food/analyze", json={"food_name": "burger"})
+
+    assert response.status_code == 502
+    assert "invalid search response" in response.json()["detail"]
 
 
 def test_usda_analysis_reports_food_matches_without_required_nutrients(client, monkeypatch):
@@ -830,6 +1027,16 @@ def test_cors_allows_local_vite_origin(client):
     assert response.status_code == 200
     assert response.headers["access-control-allow-origin"] == "http://localhost:5173"
     assert "authorization" in response.headers["access-control-allow-headers"].lower()
+
+
+def test_explicit_cors_allowlist_does_not_add_development_origins():
+    from app.main import _cors_origins
+
+    assert _cors_origins("https://nutriai.example,https://preview.example") == [
+        "https://nutriai.example",
+        "https://preview.example",
+    ]
+    assert _cors_origins("") == []
 
 
 @pytest.mark.parametrize(

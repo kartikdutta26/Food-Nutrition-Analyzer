@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import {
   buildFoodLookupRequest,
   buildFoodMealRequest,
+  buildFoodSuggestionLookup,
+  executeFoodLookupRequest,
   formatFoodLookupError,
   getFoodMatchChoices,
   submitFoodNameLookup,
@@ -28,6 +30,14 @@ test('food search submission trims the name and rejects an empty query', () => {
   assert.equal(buildFoodLookupRequest('   '), null);
 });
 
+test('selecting a USDA autocomplete result builds a full-detail lookup request', () => {
+  assert.deepEqual(
+    buildFoodSuggestionLookup('  burger  ', { fdc_id: '501', name: 'Veggie burger' }),
+    { food_name: 'burger', fdc_id: 501 },
+  );
+  assert.equal(buildFoodSuggestionLookup('burger', { fdc_id: 0, name: 'Bad result' }), null);
+});
+
 test('food search submission invokes the backend lookup with the entered name', async () => {
   const expectedResponse = { name: 'Bananas, raw' };
   let submitted;
@@ -44,6 +54,52 @@ test('food search submission invokes the backend lookup with the entered name', 
   assert.deepEqual(submitted, { request: { food_name: 'Banana' }, signal });
   assert.equal(response, expectedResponse);
   assert.equal(await submitFoodNameLookup(' ', () => assert.fail('empty lookup ran')), null);
+});
+
+test('food lookup loading state clears after both successful and failed requests', async () => {
+  for (const shouldFail of [false, true]) {
+    const loadingStates = [];
+    const expected = { name: 'Burger' };
+    const lookup = { food_name: 'Burger' };
+    const request = shouldFail
+      ? async () => { throw new Error('USDA unavailable'); }
+      : async () => expected;
+
+    if (shouldFail) {
+      await assert.rejects(executeFoodLookupRequest(lookup, request, {
+        onLoadingChange: (value) => loadingStates.push(value),
+      }), /USDA unavailable/);
+    } else {
+      assert.equal(await executeFoodLookupRequest(lookup, request, {
+        onLoadingChange: (value) => loadingStates.push(value),
+      }), expected);
+    }
+
+    assert.deepEqual(loadingStates, [true, false]);
+  }
+});
+
+test('sample preset lookup stays explicit and uses the preset ID', async () => {
+  let request;
+  const result = await executeFoodLookupRequest(
+    { preset_id: 'paneer-rice' },
+    async (payload) => { request = payload; return { data_source: 'sample_preset' }; },
+  );
+  assert.deepEqual(request, { preset_id: 'paneer-rice' });
+  assert.equal(result.data_source, 'sample_preset');
+});
+
+test('stale food lookup does not clear a newer request loading state', async () => {
+  const loadingStates = [];
+  await assert.rejects(executeFoodLookupRequest(
+    { food_name: 'Burger' },
+    async () => { throw new Error('old request'); },
+    {
+      onLoadingChange: (value) => loadingStates.push(value),
+      isCurrent: () => false,
+    },
+  ), /old request/);
+  assert.deepEqual(loadingStates, [true]);
 });
 
 test('food match selection only offers multiple valid backend matches', () => {
@@ -69,6 +125,29 @@ test('sample preset food keeps using the preset meal endpoint shape', () => {
       {},
       1,
     ),
+    { preset_id: 'paneer-rice', meal_slot: 'Lunch' },
+  );
+});
+
+test('meal creation carries the uploaded food image association', () => {
+  assert.deepEqual(
+    buildFoodMealRequest({
+      data_source: 'sample_preset',
+      preset_id: 'paneer-rice',
+      photo_id: 'aaaaaaaaaaaaaaaaaaaaaaaa',
+    }, 'Lunch', {}, 1),
+    {
+      preset_id: 'paneer-rice',
+      meal_slot: 'Lunch',
+      photo_id: 'aaaaaaaaaaaaaaaaaaaaaaaa',
+    },
+  );
+  assert.deepEqual(
+    buildFoodMealRequest({
+      data_source: 'sample_preset',
+      preset_id: 'paneer-rice',
+      photo_id: 'invalid-id',
+    }, 'Lunch', {}, 1),
     { preset_id: 'paneer-rice', meal_slot: 'Lunch' },
   );
 });

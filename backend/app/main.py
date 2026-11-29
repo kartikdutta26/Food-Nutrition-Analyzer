@@ -10,6 +10,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from gridfs import GridFSBucket
 from pymongo import MongoClient
 from pymongo.errors import (
     ConfigurationError,
@@ -18,11 +19,21 @@ from pymongo.errors import (
 )
 
 from app.api.food import router as food_router
+from app.api.agentic import router as agentic_router
+from app.api.hydration import router as hydration_router
 from app.api.meals import router as meals_router
 from app.api.nutrition import router as nutrition_router
 from app.api.photos import router as photos_router
 from app.api.profile import router as profile_router
+from app.api.saved_foods import router as saved_foods_router
+from app.api.user_photos import router as user_photos_router
 from app.database import initialize_database
+from app.rate_limit import FoodRateLimitSettings, InMemoryFoodRateLimiter
+from app.services.photos import (
+    GRIDFS_BUCKET_NAME,
+    PhotoUploadSettings,
+    reconcile_food_images,
+)
 from app.schemas.nutrition import (
     DatabaseHealthResponse,
     HealthResponse,
@@ -35,16 +46,23 @@ _LOGGER = logging.getLogger(__name__)
 
 MONGODB_URI = os.getenv("MONGODB_URI")
 MONGODB_DATABASE = os.getenv("MONGODB_DATABASE", "nutriai_db")
-CORS_ORIGINS = [
-    origin.strip()
-    for origin in os.getenv(
-        "CORS_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173"
-    ).split(",")
-    if origin.strip()
-]
-for origin in ("http://127.0.0.1:5174", "http://localhost:5174"):
-    if origin not in CORS_ORIGINS:
-        CORS_ORIGINS.append(origin)
+_LOCAL_CORS_ORIGINS = (
+    "http://localhost:5173",
+    "http://127.0.0.1:5173",
+    "http://localhost:5174",
+    "http://127.0.0.1:5174",
+)
+
+
+def _cors_origins(configured_origins: str | None) -> list[str]:
+    """Use an explicit deployment allowlist verbatim; default to local Vite only."""
+    raw_origins = ",".join(_LOCAL_CORS_ORIGINS) if configured_origins is None else configured_origins
+    return list(dict.fromkeys(
+        origin.strip() for origin in raw_origins.split(",") if origin.strip()
+    ))
+
+
+CORS_ORIGINS = _cors_origins(os.getenv("CORS_ORIGINS"))
 
 
 def _validation_message(error: dict) -> str:
@@ -196,6 +214,11 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         app.state.database = client[MONGODB_DATABASE]
         client.admin.command("ping")
         initialize_database(app.state.database)
+        app.state.photo_bucket = GridFSBucket(
+            app.state.database,
+            bucket_name=GRIDFS_BUCKET_NAME,
+        )
+        reconcile_food_images(app.state.database, app.state.photo_bucket)
     except PyMongoError as exc:
         diagnostic = _mongodb_startup_diagnostic(exc)
         _LOGGER.error(
@@ -225,6 +248,30 @@ def create_app(*, lifespan_context=lifespan) -> FastAPI:
         version="1.0.0",
         lifespan=lifespan_context,
     )
+
+    application.state.food_rate_limiter = InMemoryFoodRateLimiter(
+        FoodRateLimitSettings.from_environment()
+    )
+    application.state.photo_upload_settings = PhotoUploadSettings.from_environment()
+
+    @application.middleware("http")
+    async def limit_public_food_provider_requests(request: Request, call_next):
+        limiter = request.app.state.food_rate_limiter
+        endpoint = limiter.endpoint_for_request(request.method, request.url.path)
+        if endpoint is not None:
+            # Use only the peer address resolved by the ASGI server. Do not
+            # parse X-Forwarded-For here; Uvicorn honors it only from trusted
+            # proxy peers configured with forwarded-allow-ips.
+            client_address = request.client.host if request.client else "unknown"
+            retry_after = limiter.check(endpoint, client_address)
+            if retry_after is not None:
+                return JSONResponse(
+                    status_code=429,
+                    content={"detail": "Rate limit exceeded. Try again shortly."},
+                    headers={"Retry-After": str(retry_after)},
+                )
+        return await call_next(request)
+
     application.add_middleware(
         CORSMiddleware,
         allow_origins=CORS_ORIGINS,
@@ -291,10 +338,14 @@ def create_app(*, lifespan_context=lifespan) -> FastAPI:
             )
 
     application.include_router(food_router)
+    application.include_router(agentic_router)
     application.include_router(photos_router)
+    application.include_router(user_photos_router)
     application.include_router(meals_router)
+    application.include_router(hydration_router)
     application.include_router(nutrition_router)
     application.include_router(profile_router)
+    application.include_router(saved_foods_router)
     return application
 
 

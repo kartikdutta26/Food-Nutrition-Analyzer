@@ -1,13 +1,9 @@
-import React, { useState, useEffect, useCallback, useRef } from 'react';
+import React, { lazy, Suspense, useState, useEffect, useCallback, useRef } from 'react';
 import { motion, AnimatePresence, useReducedMotion } from 'framer-motion';
 import { ShieldCheck } from 'lucide-react';
 import Navbar from './components/Navbar';
 import AuthPage from './components/AuthPage';
 import HeroLanding from './components/HeroLanding';
-import FoodAnalyzer from './components/FoodAnalyzer';
-import NutritionResults from './components/NutritionResults';
-import DailyDashboard from './components/DailyDashboard';
-import ProfileSettings from './components/ProfileSettings';
 import AuthScreen from './components/AuthScreen';
 import Footer from './components/Footer';
 import { EMPTY_USER_PROFILE, profileFromApi, profileUpdateToApi } from './utils/profile';
@@ -33,13 +29,50 @@ import {
 } from './lib/authFlows';
 import {
   analyzeFood,
+  addFavorite,
+  createCustomFood,
   createMeal,
+  deleteCustomFood,
   deleteMeal,
+  deleteFavorite,
+  fetchCustomFoods,
+  fetchFavorites,
+  fetchAgenticWorkflow,
+  fetchAgenticRecommendations,
+  fetchMeal,
   fetchDailyNutrition,
+  fetchHydrationForDate,
+  createHydrationEntry,
+  updateHydrationEntry,
+  deleteHydrationEntry,
+  fetchNutritionTrends,
   fetchMealsForDate,
+  logFavorite,
+  logMealAgain,
+  answerAgenticClarification,
+  confirmAgenticWorkflow,
+  recognizeFoodImage,
+  retryAgenticWorkflow,
   fetchProfile,
+  searchFoods,
+  uploadFoodImage,
+  deleteFoodImage,
+  updateMeal,
   updateProfile,
 } from './api/client';
+
+const FoodAnalyzer = lazy(() => import('./components/FoodAnalyzer'));
+const NutritionResults = lazy(() => import('./components/NutritionResults'));
+const DailyDashboard = lazy(() => import('./components/DailyDashboard'));
+const ProfileSettings = lazy(() => import('./components/ProfileSettings'));
+
+function SectionLoading({ label }) {
+  return (
+    <div className="mx-auto flex min-h-48 max-w-3xl items-center justify-center px-4 py-12 text-sm font-semibold text-teal-800" role="status">
+      {label}
+    </div>
+  );
+}
 
 const EMPTY_NUTRITION_TOTALS = {
   calories: 0,
@@ -47,6 +80,13 @@ const EMPTY_NUTRITION_TOTALS = {
   carbs: 0,
   fats: 0,
   fiber: 0,
+};
+const EMPTY_HYDRATION_DAY = {
+  items: [],
+  intake_count: 0,
+  total_ml: 0,
+  target_ml: null,
+  progress_percent: null,
 };
 
 const AUTH_REQUIRED_TABS = new Set(['daily', 'profile']);
@@ -70,6 +110,8 @@ function toDashboardMeal(meal) {
     dataSource: meal.data_source,
     fdcId: meal.fdc_id,
     serving: meal.serving,
+    photoId: meal.photo_id,
+    consumedAt: meal.consumed_at,
   };
 }
 
@@ -142,7 +184,7 @@ export default function App() {
   const passwordRecoveryHandled = useRef(false);
   const emailConfirmationToken = useRef(initialEmailConfirmationCallback);
   const emailConfirmationProcessor = useRef(null);
-  if (!emailConfirmationProcessor.current) {
+  if (emailConfirmationProcessor.current === null) {
     emailConfirmationProcessor.current = createIdempotentCallbackProcessor();
   }
 
@@ -153,12 +195,24 @@ export default function App() {
   const [userProfile, setUserProfile] = useState({ ...EMPTY_USER_PROFILE });
   const [todayLog, setTodayLog] = useState({ meals: [] });
   const [dailyTotals, setDailyTotals] = useState(EMPTY_NUTRITION_TOTALS);
+  const [dailyDate, setDailyDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [hydrationDay, setHydrationDay] = useState(EMPTY_HYDRATION_DAY);
+  const [hydrationLoading, setHydrationLoading] = useState(false);
+  const [hydrationError, setHydrationError] = useState('');
+  const [hydrationActionError, setHydrationActionError] = useState('');
+  const [hydrationSaving, setHydrationSaving] = useState(false);
   const [dailyLoading, setDailyLoading] = useState(false);
   const [dailyError, setDailyError] = useState('');
   const [mealActionError, setMealActionError] = useState('');
   const [isSavingMeal, setIsSavingMeal] = useState(false);
   const [pendingMealId, setPendingMealId] = useState(null);
   const [isLoggingAnalysisMeal, setIsLoggingAnalysisMeal] = useState(false);
+  const [customFoods, setCustomFoods] = useState([]);
+  const [favorites, setFavorites] = useState([]);
+  const [savedFoodsLoading, setSavedFoodsLoading] = useState(false);
+  const [savedFoodsError, setSavedFoodsError] = useState('');
+  const [isSavingCustomFood, setIsSavingCustomFood] = useState(false);
+  const [reusingMealId, setReusingMealId] = useState(null);
   const [profileLoading, setProfileLoading] = useState(false);
   const [profileLoaded, setProfileLoaded] = useState(false);
   const [profileError, setProfileError] = useState('');
@@ -167,11 +221,13 @@ export default function App() {
   const [toastMessage, setToastMessage] = useState(null);
   const [dailyRequestSequence] = useState(createRequestSequence);
   const [profileRequestSequence] = useState(createRequestSequence);
+  const [savedFoodsRequestSequence] = useState(createRequestSequence);
   const personalDataScopeRef = useRef(null);
-  if (!personalDataScopeRef.current) personalDataScopeRef.current = createPersonalDataScope();
+  if (personalDataScopeRef.current === null) {
+    personalDataScopeRef.current = createPersonalDataScope();
+  }
   const expiredAuthUserId = useRef(null);
   const reducedMotion = useReducedMotion();
-  const dailyDate = new Date().toISOString().slice(0, 10);
   const hasAppAccess = Boolean(authUser) || (import.meta.env.DEV && demoMode);
 
   const showToast = (msg) => {
@@ -184,9 +240,15 @@ export default function App() {
   const clearPersonalState = useCallback(() => {
     dailyRequestSequence.next();
     profileRequestSequence.next();
+    savedFoodsRequestSequence.next();
     resetPersonalDataState({
       setTodayLog,
       setDailyTotals,
+      setHydrationDay,
+      setHydrationLoading,
+      setHydrationError,
+      setHydrationActionError,
+      setHydrationSaving,
       setDailyLoading,
       setDailyError,
       setMealActionError,
@@ -203,9 +265,16 @@ export default function App() {
     }, {
       initialProfile: EMPTY_USER_PROFILE,
       emptyTotals: EMPTY_NUTRITION_TOTALS,
+      emptyHydration: EMPTY_HYDRATION_DAY,
     });
     setToastMessage(null);
-  }, [dailyRequestSequence, profileRequestSequence]);
+    setCustomFoods([]);
+    setFavorites([]);
+    setSavedFoodsLoading(false);
+    setSavedFoodsError('');
+    setIsSavingCustomFood(false);
+    setReusingMealId(null);
+  }, [dailyRequestSequence, profileRequestSequence, savedFoodsRequestSequence]);
 
   const openAuth = (mode = 'login', returnTab = 'home') => {
     setAuthReturnTab(returnTab);
@@ -231,7 +300,9 @@ export default function App() {
   };
 
   const completeAuthentication = (successMessage = 'You are signed in to NutriAI.') => {
-    const nextTab = AUTH_REQUIRED_TABS.has(authReturnTab) || authReturnTab === 'results'
+    const nextTab = AUTH_REQUIRED_TABS.has(authReturnTab)
+      || authReturnTab === 'results'
+      || authReturnTab === 'analyzer'
       ? authReturnTab
       : 'home';
     setAuthRedirectNotice('');
@@ -317,6 +388,15 @@ export default function App() {
             setProfileLoading(Boolean(user));
           }
           setAuthUser(user);
+          if (!user) {
+            setActiveTab((tab) => AUTH_REQUIRED_TABS.has(tab) ? 'home' : tab);
+          } else if (
+            !initialAuthRedirectInfo.error
+            && !['recovery', 'verify'].includes(initialAuthRedirectInfo.flow)
+            && !initialEmailConfirmationCallback
+          ) {
+            setActiveTab((tab) => tab === 'auth' ? 'home' : tab);
+          }
         },
         onPasswordRecovery: (user) => {
           if (passwordRecoveryHandled.current) return;
@@ -410,7 +490,7 @@ export default function App() {
       unsubscribe();
       supabaseClientRef.current = null;
     };
-  }, [clearPersonalState, initialAuthRedirectInfo, initialHasAuthCallbackPayload]);
+  }, [clearPersonalState, initialAuthRedirectInfo, initialHasAuthCallbackPayload, initialEmailConfirmationCallback]);
 
   useEffect(() => {
     if (authRedirectFlow !== 'recovery' || authLoading || recoveryReady) return undefined;
@@ -423,26 +503,7 @@ export default function App() {
     return () => window.clearTimeout(timer);
   }, [authRedirectFlow, authLoading, recoveryReady]);
 
-  useEffect(() => {
-    if (authUser) return;
-    if (AUTH_REQUIRED_TABS.has(activeTab)) setActiveTab('home');
-  }, [authUser, activeTab]);
-
-  useEffect(() => {
-    if (
-      !authLoading
-      && authUser
-      && activeTab === 'auth'
-      && authMode !== 'reset'
-      && authMode !== 'verify'
-      && !authRedirectError
-      && !authRedirectNotice
-    ) {
-      setActiveTab('home');
-    }
-  }, [authLoading, authUser, activeTab, authMode, authRedirectError, authRedirectNotice]);
-
-  const loadDaily = useCallback(async (requestedScope) => {
+  const loadDaily = useCallback(async (requestedScope, requestedDate = dailyDate) => {
     const snapshot = requestedScope || personalDataScopeRef.current.capture();
     if (
       !authUser
@@ -457,11 +518,17 @@ export default function App() {
     );
     setDailyLoading(true);
     setDailyError('');
+    setHydrationDay(EMPTY_HYDRATION_DAY);
 
     try {
-      const [mealResponse, nutritionResponse] = await Promise.all([
-        fetchMealsForDate(dailyDate, { expectedUserId: snapshot.userId }),
-        fetchDailyNutrition(dailyDate, { expectedUserId: snapshot.userId }),
+      setHydrationLoading(true);
+      setHydrationError('');
+      const [mealResponse, nutritionResponse, hydrationResult] = await Promise.all([
+        fetchMealsForDate(requestedDate, { expectedUserId: snapshot.userId }),
+        fetchDailyNutrition(requestedDate, { expectedUserId: snapshot.userId }),
+        fetchHydrationForDate(requestedDate, { expectedUserId: snapshot.userId })
+          .then((data) => ({ data }))
+          .catch((error) => ({ error })),
       ]);
 
       if (!Array.isArray(mealResponse.items) || !nutritionResponse.totals) {
@@ -471,13 +538,29 @@ export default function App() {
       if (!isCurrentRequest()) return;
       setTodayLog({ meals: mealResponse.items.map(toDashboardMeal) });
       setDailyTotals(nutritionResponse.totals);
+      if (hydrationResult.error) {
+        handleProtectedAuthFailure(hydrationResult.error, snapshot);
+        setHydrationError(hydrationResult.error instanceof Error
+          ? hydrationResult.error.message
+          : 'Unable to load water intake.');
+      } else if (
+        !Array.isArray(hydrationResult.data.items)
+        || !Number.isFinite(hydrationResult.data.total_ml)
+      ) {
+        setHydrationError('The backend returned an unexpected water intake response.');
+      } else {
+        setHydrationDay(hydrationResult.data);
+      }
     } catch (error) {
       handleProtectedAuthFailure(error, snapshot);
       if (isCurrentRequest()) {
         setDailyError(error instanceof Error ? error.message : 'Unable to load daily nutrition.');
       }
     } finally {
-      if (isCurrentRequest()) setDailyLoading(false);
+      if (isCurrentRequest()) {
+        setDailyLoading(false);
+        setHydrationLoading(false);
+      }
     }
   }, [authUser, dailyDate, dailyRequestSequence, handleProtectedAuthFailure]);
 
@@ -519,13 +602,55 @@ export default function App() {
     }
   }, [authUser, profileRequestSequence, handleProtectedAuthFailure]);
 
+  const loadSavedFoods = useCallback(async (requestedScope) => {
+    const snapshot = requestedScope || personalDataScopeRef.current.capture();
+    if (
+      !authUser
+      || authUser.id !== snapshot.userId
+      || !personalDataScopeRef.current.isCurrent(snapshot)
+      || !PERSONAL_DATA_API_ENABLED
+    ) return;
+    const requestId = savedFoodsRequestSequence.next();
+    const isCurrentRequest = () => (
+      savedFoodsRequestSequence.isCurrent(requestId)
+      && personalDataScopeRef.current.isCurrent(snapshot)
+    );
+    setSavedFoodsLoading(true);
+    setSavedFoodsError('');
+    try {
+      const [foods, savedFavorites] = await Promise.all([
+        fetchCustomFoods({ expectedUserId: snapshot.userId }),
+        fetchFavorites({ expectedUserId: snapshot.userId }),
+      ]);
+      if (!Array.isArray(foods) || !Array.isArray(savedFavorites)) {
+        throw new Error('The backend returned an unexpected saved foods response.');
+      }
+      if (!isCurrentRequest()) return;
+      setCustomFoods(foods);
+      setFavorites(savedFavorites);
+    } catch (error) {
+      handleProtectedAuthFailure(error, snapshot);
+      if (isCurrentRequest()) {
+        setSavedFoodsError(error instanceof Error ? error.message : 'Unable to load saved foods.');
+      }
+    } finally {
+      if (isCurrentRequest()) setSavedFoodsLoading(false);
+    }
+  }, [authUser, savedFoodsRequestSequence, handleProtectedAuthFailure]);
+
   useEffect(() => {
-    if (activeTab === 'daily' && authUser && PERSONAL_DATA_API_ENABLED) void loadDaily();
+    if (activeTab !== 'daily' || !authUser || !PERSONAL_DATA_API_ENABLED) return undefined;
+    const timer = window.setTimeout(() => { void loadDaily(); }, 0);
+    return () => window.clearTimeout(timer);
   }, [activeTab, authUser, loadDaily]);
 
   useEffect(() => {
     if (PERSONAL_DATA_API_ENABLED && authUser) void loadProfile();
   }, [authUser, loadProfile]);
+
+  useEffect(() => {
+    if (PERSONAL_DATA_API_ENABLED && authUser) void loadSavedFoods();
+  }, [authUser, loadSavedFoods]);
 
   // Scroll to top on tab change
   useEffect(() => {
@@ -581,6 +706,49 @@ export default function App() {
     showToast(`Loaded ${source} nutrition for ${mealData.name}.`);
   };
 
+  const handleUploadFoodImage = async (file) => {
+    if (!authUser) {
+      openAuth('login', 'analyzer');
+      throw new Error('Sign in to upload a private food image.');
+    }
+    const snapshot = personalDataScopeRef.current.capture();
+    if (authUser.id !== snapshot.userId || !personalDataScopeRef.current.isCurrent(snapshot)) {
+      throw new Error('The signed-in account changed. Try the upload again.');
+    }
+    try {
+      return await uploadFoodImage(file, { expectedUserId: snapshot.userId });
+    } catch (error) {
+      handleProtectedAuthFailure(error, snapshot);
+      throw error;
+    }
+  };
+
+  const handleDeleteFoodImage = async (photoId) => {
+    if (!authUser) {
+      openAuth('login', activeTab === 'analyzer' ? 'analyzer' : 'results');
+      throw new Error('Sign in to remove this private food image.');
+    }
+    const snapshot = personalDataScopeRef.current.capture();
+    if (authUser.id !== snapshot.userId || !personalDataScopeRef.current.isCurrent(snapshot)) {
+      throw new Error('The signed-in account changed. Try again.');
+    }
+    try {
+      await deleteFoodImage(photoId, { expectedUserId: snapshot.userId });
+      if (!personalDataScopeRef.current.isCurrent(snapshot)) return false;
+      setActiveMeal((current) => current?.photo_id === photoId
+        ? { ...current, photo_id: null }
+        : current);
+      if (activeTab === 'daily') await loadDaily(snapshot);
+      return true;
+    } catch (error) {
+      handleProtectedAuthFailure(error, snapshot);
+      if (personalDataScopeRef.current.isCurrent(snapshot)) {
+        setMealActionError(error instanceof Error ? error.message : 'Unable to remove the uploaded image.');
+      }
+      throw error;
+    }
+  };
+
   const handleLogMeal = async (mealRequest) => {
     if (!authUser) {
       openAuth('login', 'results');
@@ -592,7 +760,7 @@ export default function App() {
       setMealActionError('Personal meal logging is paused until account-specific API access is enabled.');
       return false;
     }
-    if (!mealRequest || (!mealRequest.preset_id && !mealRequest.name)) {
+    if (!mealRequest || (!mealRequest.preset_id && !mealRequest.custom_food_id && !mealRequest.name)) {
       setMealActionError('This food lookup is missing the meal information needed to log it.');
       return false;
     }
@@ -601,7 +769,8 @@ export default function App() {
     try {
       const savedMeal = await createMeal(mealRequest, { expectedUserId: snapshot.userId });
       if (!personalDataScopeRef.current.isCurrent(snapshot)) return false;
-      await loadDaily(snapshot);
+      setDailyDate(savedMeal.meal_day);
+      await loadDaily(snapshot, savedMeal.meal_day);
       if (!personalDataScopeRef.current.isCurrent(snapshot)) return false;
       showToast(`Logged ${savedMeal.name} to today's nutrition.`);
       return true;
@@ -613,6 +782,200 @@ export default function App() {
       return false;
     } finally {
       if (personalDataScopeRef.current.isCurrent(snapshot)) setIsLoggingAnalysisMeal(false);
+    }
+  };
+
+  const handleCreateCustomFood = async (foodRequest) => {
+    if (!authUser) {
+      openAuth('login', 'analyzer');
+      return false;
+    }
+    const snapshot = personalDataScopeRef.current.capture();
+    if (authUser.id !== snapshot.userId || !personalDataScopeRef.current.isCurrent(snapshot)) return false;
+    setSavedFoodsError('');
+    setIsSavingCustomFood(true);
+    try {
+      const created = await createCustomFood(foodRequest, { expectedUserId: snapshot.userId });
+      if (!personalDataScopeRef.current.isCurrent(snapshot)) return false;
+      await loadSavedFoods(snapshot);
+      showToast(`Saved ${created.name} to your custom foods.`);
+      return true;
+    } catch (error) {
+      handleProtectedAuthFailure(error, snapshot);
+      if (personalDataScopeRef.current.isCurrent(snapshot)) {
+        setSavedFoodsError(error instanceof Error ? error.message : 'Unable to save this custom food.');
+      }
+      return false;
+    } finally {
+      if (personalDataScopeRef.current.isCurrent(snapshot)) setIsSavingCustomFood(false);
+    }
+  };
+
+  const handleDeleteCustomFood = async (foodId) => {
+    if (!authUser) return false;
+    const snapshot = personalDataScopeRef.current.capture();
+    if (authUser.id !== snapshot.userId || !personalDataScopeRef.current.isCurrent(snapshot)) return false;
+    setSavedFoodsError('');
+    try {
+      await deleteCustomFood(foodId, { expectedUserId: snapshot.userId });
+      if (!personalDataScopeRef.current.isCurrent(snapshot)) return false;
+      await loadSavedFoods(snapshot);
+      showToast('Custom food removed.');
+      return true;
+    } catch (error) {
+      handleProtectedAuthFailure(error, snapshot);
+      if (personalDataScopeRef.current.isCurrent(snapshot)) {
+        setSavedFoodsError(error instanceof Error ? error.message : 'Unable to remove this custom food.');
+      }
+      return false;
+    }
+  };
+
+  const handleToggleFavoriteFood = async (foodRequest) => {
+    if (!authUser) {
+      openAuth('login', activeTab === 'results' ? 'results' : 'analyzer');
+      return false;
+    }
+    const snapshot = personalDataScopeRef.current.capture();
+    if (authUser.id !== snapshot.userId || !personalDataScopeRef.current.isCurrent(snapshot)) return false;
+    const foodId = String(foodRequest.food_id);
+    const existing = favorites.find((favorite) => (
+      favorite.food_type === foodRequest.food_type && favorite.food_id === foodId
+    ));
+    setSavedFoodsError('');
+    try {
+      if (existing) {
+        await deleteFavorite(existing.id, { expectedUserId: snapshot.userId });
+      } else {
+        await addFavorite({ ...foodRequest, food_id: foodId }, { expectedUserId: snapshot.userId });
+      }
+      if (!personalDataScopeRef.current.isCurrent(snapshot)) return false;
+      await loadSavedFoods(snapshot);
+      showToast(existing ? 'Removed from favorites.' : 'Added to favorites.');
+      return true;
+    } catch (error) {
+      handleProtectedAuthFailure(error, snapshot);
+      if (personalDataScopeRef.current.isCurrent(snapshot)) {
+        setSavedFoodsError(error instanceof Error ? error.message : 'Unable to update favorites.');
+      }
+      return false;
+    }
+  };
+
+  const handleToggleAnalysisFavorite = (meal) => {
+    if (meal?.data_source === 'sample_preset' && meal.preset_id) {
+      return handleToggleFavoriteFood({ food_type: 'sample_preset', food_id: meal.preset_id });
+    }
+    if (meal?.data_source === 'usda_food_data_central' && meal.fdc_id && meal.serving) {
+      return handleToggleFavoriteFood({
+        food_type: 'usda_food_data_central',
+        food_id: String(meal.fdc_id),
+        name: meal.name,
+        nutrition: meal.nutrition,
+        serving: meal.serving,
+      });
+    }
+    return Promise.resolve(false);
+  };
+
+  const handleLogFavorite = async (favoriteId, mealSlot) => {
+    if (!authUser) return false;
+    const snapshot = personalDataScopeRef.current.capture();
+    if (authUser.id !== snapshot.userId || !personalDataScopeRef.current.isCurrent(snapshot)) return false;
+    setMealActionError('');
+    try {
+      const savedMeal = await logFavorite(favoriteId, { meal_slot: mealSlot }, { expectedUserId: snapshot.userId });
+      if (!personalDataScopeRef.current.isCurrent(snapshot)) return false;
+      setDailyDate(savedMeal.meal_day);
+      await loadDaily(snapshot, savedMeal.meal_day);
+      if (!personalDataScopeRef.current.isCurrent(snapshot)) return false;
+      showToast(`Logged ${savedMeal.name} to today's nutrition.`);
+      return true;
+    } catch (error) {
+      handleProtectedAuthFailure(error, snapshot);
+      if (personalDataScopeRef.current.isCurrent(snapshot)) {
+        setMealActionError(error instanceof Error ? error.message : 'Unable to log this favorite.');
+      }
+      return false;
+    }
+  };
+
+  const handleLogMealAgain = async (mealId, reuseOptions) => {
+    if (!authUser) return false;
+    const snapshot = personalDataScopeRef.current.capture();
+    if (authUser.id !== snapshot.userId || !personalDataScopeRef.current.isCurrent(snapshot)) return false;
+    setMealActionError('');
+    setReusingMealId(mealId);
+    try {
+      const savedMeal = await logMealAgain(mealId, reuseOptions, { expectedUserId: snapshot.userId });
+      if (!personalDataScopeRef.current.isCurrent(snapshot)) return false;
+      setDailyDate(savedMeal.meal_day);
+      await loadDaily(snapshot, savedMeal.meal_day);
+      if (!personalDataScopeRef.current.isCurrent(snapshot)) return false;
+      showToast(`Logged ${savedMeal.name} again for ${savedMeal.meal_slot.toLowerCase()}.`);
+      return true;
+    } catch (error) {
+      handleProtectedAuthFailure(error, snapshot);
+      if (personalDataScopeRef.current.isCurrent(snapshot)) {
+        setMealActionError(error instanceof Error ? error.message : 'Unable to log this meal again.');
+      }
+      return false;
+    } finally {
+      if (personalDataScopeRef.current.isCurrent(snapshot)) setReusingMealId(null);
+    }
+  };
+
+  const handleFetchMeal = async (mealId) => {
+    if (!authUser || !PERSONAL_DATA_API_ENABLED) return null;
+    const snapshot = personalDataScopeRef.current.capture();
+    if (authUser.id !== snapshot.userId || !personalDataScopeRef.current.isCurrent(snapshot)) return null;
+
+    setMealActionError('');
+    try {
+      const savedMeal = await fetchMeal(mealId, { expectedUserId: snapshot.userId });
+      return personalDataScopeRef.current.isCurrent(snapshot) ? savedMeal : null;
+    } catch (error) {
+      handleProtectedAuthFailure(error, snapshot);
+      if (personalDataScopeRef.current.isCurrent(snapshot)) {
+        setMealActionError(error instanceof Error ? error.message : 'Unable to load this meal.');
+      }
+      throw error;
+    }
+  };
+
+  const handleFetchTrends = async (options) => {
+    if (!authUser || !PERSONAL_DATA_API_ENABLED) return null;
+    const snapshot = personalDataScopeRef.current.capture();
+    if (authUser.id !== snapshot.userId || !personalDataScopeRef.current.isCurrent(snapshot)) return null;
+
+    try {
+      return await fetchNutritionTrends(options, { expectedUserId: snapshot.userId });
+    } catch (error) {
+      handleProtectedAuthFailure(error, snapshot);
+      throw error;
+    }
+  };
+
+  const handleUpdateMeal = async (mealId, update) => {
+    if (!authUser || !PERSONAL_DATA_API_ENABLED) return null;
+    const snapshot = personalDataScopeRef.current.capture();
+    if (authUser.id !== snapshot.userId || !personalDataScopeRef.current.isCurrent(snapshot)) return null;
+    setMealActionError('');
+
+    try {
+      const savedMeal = await updateMeal(mealId, update, { expectedUserId: snapshot.userId });
+      if (!personalDataScopeRef.current.isCurrent(snapshot)) return null;
+      setDailyDate(savedMeal.meal_day);
+      await loadDaily(snapshot, savedMeal.meal_day);
+      if (!personalDataScopeRef.current.isCurrent(snapshot)) return null;
+      showToast(`Updated ${savedMeal.name}.`);
+      return savedMeal;
+    } catch (error) {
+      handleProtectedAuthFailure(error, snapshot);
+      if (personalDataScopeRef.current.isCurrent(snapshot)) {
+        setMealActionError(error instanceof Error ? error.message : 'Unable to update this meal.');
+      }
+      return null;
     }
   };
 
@@ -648,9 +1011,13 @@ export default function App() {
     setIsSavingMeal(true);
 
     try {
-      const savedMeal = await createMeal(mealRequest, { expectedUserId: snapshot.userId });
+      const now = new Date();
+      const consumedAt = mealRequest.consumed_at || new Date(
+        `${dailyDate}T${now.toISOString().slice(11, 19)}Z`,
+      ).toISOString();
+      const savedMeal = await createMeal({ ...mealRequest, consumed_at: consumedAt }, { expectedUserId: snapshot.userId });
       if (!personalDataScopeRef.current.isCurrent(snapshot)) return false;
-      await loadDaily(snapshot);
+      await loadDaily(snapshot, savedMeal.meal_day);
       if (!personalDataScopeRef.current.isCurrent(snapshot)) return false;
       showToast(`Logged ${savedMeal.name} to today's nutrition.`);
       return true;
@@ -662,6 +1029,67 @@ export default function App() {
       return false;
     } finally {
       if (personalDataScopeRef.current.isCurrent(snapshot)) setIsSavingMeal(false);
+    }
+  };
+
+  const handleDailyDateChange = (nextDate) => {
+    if (nextDate) setDailyDate(nextDate);
+  };
+
+  const refreshHydrationForDate = async (snapshot, requestedDate = dailyDate) => {
+    const data = await fetchHydrationForDate(requestedDate, { expectedUserId: snapshot.userId });
+    if (!personalDataScopeRef.current.isCurrent(snapshot)) return;
+    if (!Array.isArray(data.items) || !Number.isFinite(data.total_ml)) {
+      throw new Error('The backend returned an unexpected water intake response.');
+    }
+    setHydrationDay(data);
+    setHydrationError('');
+  };
+
+  const saveHydration = async (entryId, amountMl) => {
+    if (!authUser || !PERSONAL_DATA_API_ENABLED) return false;
+    const snapshot = personalDataScopeRef.current.capture();
+    if (authUser.id !== snapshot.userId || !personalDataScopeRef.current.isCurrent(snapshot)) return false;
+    setHydrationSaving(true);
+    setHydrationActionError('');
+    try {
+      if (entryId) {
+        await updateHydrationEntry(entryId, { amount_ml: amountMl }, { expectedUserId: snapshot.userId });
+      } else {
+        const now = new Date();
+        const consumedAt = new Date(`${dailyDate}T${now.toISOString().slice(11, 19)}Z`).toISOString();
+        await createHydrationEntry({ amount_ml: amountMl, consumed_at: consumedAt }, { expectedUserId: snapshot.userId });
+      }
+      await refreshHydrationForDate(snapshot);
+      return true;
+    } catch (error) {
+      handleProtectedAuthFailure(error, snapshot);
+      if (personalDataScopeRef.current.isCurrent(snapshot)) {
+        setHydrationActionError(error instanceof Error ? error.message : 'Unable to save water intake.');
+      }
+      return false;
+    } finally {
+      if (personalDataScopeRef.current.isCurrent(snapshot)) setHydrationSaving(false);
+    }
+  };
+
+  const handleDeleteHydration = async (entryId) => {
+    if (!authUser || !PERSONAL_DATA_API_ENABLED) return false;
+    const snapshot = personalDataScopeRef.current.capture();
+    setHydrationSaving(true);
+    setHydrationActionError('');
+    try {
+      await deleteHydrationEntry(entryId, { expectedUserId: snapshot.userId });
+      await refreshHydrationForDate(snapshot);
+      return true;
+    } catch (error) {
+      handleProtectedAuthFailure(error, snapshot);
+      if (personalDataScopeRef.current.isCurrent(snapshot)) {
+        setHydrationActionError(error instanceof Error ? error.message : 'Unable to remove water intake.');
+      }
+      return false;
+    } finally {
+      if (personalDataScopeRef.current.isCurrent(snapshot)) setHydrationSaving(false);
     }
   };
 
@@ -896,10 +1324,51 @@ export default function App() {
               exit={{ opacity: 0, y: -12 }}
               transition={{ duration: 0.3 }}
             >
+              <Suspense fallback={<SectionLoading label="Loading food analysis tools…" />}>
               <FoodAnalyzer 
                 onAnalysisComplete={handleMealAnalyzed}
                 onAnalyzeFood={analyzeFood}
+                onSearchFoods={searchFoods}
+                onUploadPhoto={handleUploadFoodImage}
+                onDeletePhoto={handleDeleteFoodImage}
+                onRecognizeFoodImage={(photoId, options) => recognizeFoodImage(photoId, {
+                  ...options,
+                  expectedUserId: authUser?.id,
+                })}
+                onFetchAgenticWorkflow={(workflowId, options) => fetchAgenticWorkflow(workflowId, {
+                  ...options,
+                  expectedUserId: authUser?.id,
+                })}
+                onConfirmAgenticWorkflow={(workflowId, confirmation, options) => confirmAgenticWorkflow(workflowId, confirmation, {
+                  ...options,
+                  expectedUserId: authUser?.id,
+                })}
+                onAnswerAgenticClarification={(workflowId, reply, options) => answerAgenticClarification(workflowId, reply, {
+                  ...options,
+                  expectedUserId: authUser?.id,
+                })}
+                onRetryAgenticWorkflow={(workflowId, retryRequest, options) => retryAgenticWorkflow(workflowId, retryRequest, {
+                  ...options,
+                  expectedUserId: authUser?.id,
+                })}
+                onFetchAgenticRecommendations={(workflowId, revision, options) => fetchAgenticRecommendations(workflowId, revision, {
+                  ...options,
+                  expectedUserId: authUser?.id,
+                })}
+                isAuthenticated={Boolean(authUser)}
+                onRequireAuth={() => openAuth('login', 'analyzer')}
+                customFoods={customFoods}
+                favorites={favorites}
+                savedFoodsLoading={savedFoodsLoading}
+                savedFoodsError={savedFoodsError}
+                isSavingCustomFood={isSavingCustomFood}
+                onCreateCustomFood={handleCreateCustomFood}
+                onDeleteCustomFood={handleDeleteCustomFood}
+                onToggleFavoriteFood={handleToggleFavoriteFood}
+                onLogCustomFood={(foodId, mealSlot) => handleLogMeal({ custom_food_id: foodId, meal_slot: mealSlot })}
+                onLogFavorite={handleLogFavorite}
               />
+              </Suspense>
             </motion.div>
           )}
 
@@ -912,10 +1381,13 @@ export default function App() {
               exit={{ opacity: 0, y: -12 }}
               transition={{ duration: 0.3 }}
             >
+              <Suspense fallback={<SectionLoading label="Loading nutrition results…" />}>
               <NutritionResults 
                 key={`results-${authUser?.id || 'signed-out'}`}
                 meal={activeMeal}
                 onLogMeal={handleLogMeal}
+                expectedUserId={authUser?.id}
+                onDeletePhoto={handleDeleteFoodImage}
                 userTargets={PERSONAL_DATA_API_ENABLED && authUser ? userProfile.targets : null}
                 profileLoading={PERSONAL_DATA_API_ENABLED && authUser ? profileLoading : false}
                 profileLoaded={PERSONAL_DATA_API_ENABLED && authUser ? profileLoaded : false}
@@ -929,7 +1401,14 @@ export default function App() {
                 onRequireAuth={() => openAuth('login', 'results')}
                 onScanAnother={() => navigateToTab('analyzer')}
                 onNavigateToDashboard={() => navigateToTab('daily')}
+                isFavorite={favorites.some((favorite) => (
+                  favorite.food_type === (activeMeal?.data_source === 'sample_preset' ? 'sample_preset' : 'usda_food_data_central')
+                  && favorite.food_id === String(activeMeal?.preset_id || activeMeal?.fdc_id || '')
+                ))}
+                onToggleFavorite={handleToggleAnalysisFavorite}
+                favoriteError={savedFoodsError}
               />
+              </Suspense>
             </motion.div>
           )}
 
@@ -943,27 +1422,45 @@ export default function App() {
               transition={{ duration: 0.3 }}
             >
               {PERSONAL_DATA_API_ENABLED ? (
+                <Suspense fallback={<SectionLoading label="Loading your nutrition dashboard…" />}>
                 <DailyDashboard
                   key={`daily-${authUser?.id || 'signed-out'}`}
                   todayLog={todayLog}
                   dailyTotals={dailyTotals}
                   dailyDate={dailyDate}
+                  hydrationDay={hydrationDay}
+                  hydrationLoading={hydrationLoading}
+                  hydrationError={hydrationError}
+                  hydrationActionError={hydrationActionError}
+                  hydrationSaving={hydrationSaving}
+                  onAddWater={(amountMl) => saveHydration(null, amountMl)}
+                  onUpdateWater={(entryId, amountMl) => saveHydration(entryId, amountMl)}
+                  onDeleteWater={handleDeleteHydration}
                   isLoading={dailyLoading}
                   loadError={dailyError}
                   actionError={mealActionError}
                   isSavingMeal={isSavingMeal}
                   pendingMealId={pendingMealId}
+                  reusingMealId={reusingMealId}
                   profileLoading={profileLoading}
                   profileLoaded={profileLoaded}
                   profileError={profileError}
                   onRetryProfile={loadProfile}
                   onNavigateToProfile={() => navigateToTab('profile')}
                   onRetry={loadDaily}
+                  onDateChange={handleDailyDateChange}
                   userProfile={userProfile}
                   onAddMealFromDaily={handleAddMealFromDaily}
                   onNavigateToAnalyzer={() => navigateToTab('analyzer')}
                   onRemoveMeal={handleRemoveMeal}
+                  expectedUserId={authUser?.id}
+                  onRemovePhoto={handleDeleteFoodImage}
+                  onFetchMeal={handleFetchMeal}
+                  onUpdateMeal={handleUpdateMeal}
+                  onLogAgain={handleLogMealAgain}
+                  onFetchTrends={handleFetchTrends}
                 />
+                </Suspense>
               ) : (
                 <PersonalDataPending section="nutrition journey" onExploreFood={() => navigateToTab('analyzer')} />
               )}
@@ -980,6 +1477,7 @@ export default function App() {
               transition={{ duration: 0.3 }}
             >
               {PERSONAL_DATA_API_ENABLED ? (
+                <Suspense fallback={<SectionLoading label="Loading profile settings…" />}>
                 <ProfileSettings
                   key={`profile-${authUser?.id || 'signed-out'}`}
                   userProfile={userProfile}
@@ -991,6 +1489,7 @@ export default function App() {
                   isSaving={isSavingProfile}
                   onRetry={loadProfile}
                 />
+                </Suspense>
               ) : (
                 <PersonalDataPending section="profile" onExploreFood={() => navigateToTab('analyzer')} />
               )}

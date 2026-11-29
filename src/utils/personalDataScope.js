@@ -28,10 +28,15 @@ export function createPersonalDataScope(initialUserId = null) {
 }
 
 /** Clear every in-memory field that can contain or indicate user-owned data. */
-export function resetPersonalDataState(setters, { initialProfile, emptyTotals }) {
+export function resetPersonalDataState(setters, { initialProfile, emptyTotals, emptyHydration }) {
   setters.setActiveMeal?.(null);
   setters.setTodayLog({ meals: [] });
   setters.setDailyTotals({ ...emptyTotals });
+  setters.setHydrationDay?.({ ...emptyHydration, items: [] });
+  setters.setHydrationLoading?.(false);
+  setters.setHydrationError?.('');
+  setters.setHydrationActionError?.('');
+  setters.setHydrationSaving?.(false);
   setters.setDailyLoading(false);
   setters.setDailyError('');
   setters.setMealActionError('');

@@ -30,8 +30,13 @@ export function getSupabaseConfig(env = {}) {
     throw new Error('VITE_SUPABASE_URL must be a valid HTTP(S) URL.');
   }
 
-  if (!['http:', 'https:'].includes(parsedUrl.protocol)) {
-    throw new Error('VITE_SUPABASE_URL must be a valid HTTP(S) URL.');
+  const isLocalhost = new Set(['localhost', '127.0.0.1', '[::1]'])
+    .has(parsedUrl.hostname.toLowerCase());
+  if (
+    parsedUrl.protocol !== 'https:'
+    && !(parsedUrl.protocol === 'http:' && isLocalhost)
+  ) {
+    throw new Error('VITE_SUPABASE_URL must use HTTPS except for localhost development.');
   }
 
   const configuredPath = parsedUrl.pathname.replace(/\/+$/, '');

@@ -470,6 +470,27 @@ def test_backend_auth_config_prefers_backend_specific_names_over_vite_aliases(mo
     assert config.publishable_key == "backend-publishable-key"
 
 
+def test_backend_auth_config_accepts_localhost_http_for_development(monkeypatch):
+    monkeypatch.setenv("SUPABASE_URL", "http://localhost:54321")
+    monkeypatch.setenv("SUPABASE_PUBLISHABLE_KEY", "test-publishable-key")
+
+    config = auth._auth_config()
+
+    assert config.issuer == "http://localhost:54321/auth/v1"
+    assert config.publishable_key == "test-publishable-key"
+
+
+def test_backend_auth_config_rejects_insecure_remote_http(monkeypatch):
+    monkeypatch.setenv("SUPABASE_URL", "http://remote-project.supabase.co")
+    monkeypatch.setenv("SUPABASE_PUBLISHABLE_KEY", "test-publishable-key")
+
+    with pytest.raises(HTTPException) as raised:
+        auth._auth_config()
+
+    assert raised.value.status_code == 500
+    assert raised.value.detail == "Supabase authentication is not configured correctly"
+
+
 def test_verified_user_profile_is_created_read_and_updated_without_legacy_access(
     client,
     database,
@@ -766,7 +787,22 @@ def test_protected_collection_indexes_are_owner_scoped_and_legacy_data_is_not_in
     assert meal_index_names == [
         "user_meals_user_day_consumed_at",
         "user_meals_user_consumed_at",
+        "user_meals_photo_id_unique",
     ]
+    assert database["user_meals"].indexes[-1]["unique"] is True
+    assert database["user_meals"].indexes[-1]["sparse"] is True
+    assert [item["name"] for item in database["user_photos"].indexes] == [
+        "user_photos_user_created_at",
+        "user_photos_gridfs_id_unique",
+    ]
+    assert [item["name"] for item in database["user_custom_foods"].indexes] == [
+        "user_custom_foods_user_created_at",
+    ]
+    assert [item["name"] for item in database["user_favorites"].indexes] == [
+        "user_favorites_user_food_unique",
+        "user_favorites_user_created_at",
+    ]
+    assert database["user_favorites"].indexes[0]["unique"] is True
     assert database["meals"].indexes == []
     assert database["profiles"].indexes == []
 

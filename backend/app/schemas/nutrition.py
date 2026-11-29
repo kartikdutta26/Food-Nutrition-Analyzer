@@ -28,6 +28,24 @@ class FoodServing(BaseModel):
     gram_weight: float = Field(gt=0, le=100_000)
 
 
+class CustomFoodServing(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    size: float = Field(gt=0, le=100_000, allow_inf_nan=False)
+    unit: str = Field(min_length=1, max_length=24)
+
+
+class FoodMicronutrients(BaseModel):
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+
+    sodium_mg: float | None = Field(default=None, ge=0, le=1_000_000)
+    potassium_mg: float | None = Field(default=None, ge=0, le=1_000_000)
+    calcium_mg: float | None = Field(default=None, ge=0, le=1_000_000)
+    iron_mg: float | None = Field(default=None, ge=0, le=1_000_000)
+    vitamin_a_mcg: float | None = Field(default=None, ge=0, le=1_000_000)
+    vitamin_c_mg: float | None = Field(default=None, ge=0, le=1_000_000)
+
+
 class FoodAnalysisRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
@@ -58,6 +76,12 @@ class FoodMatchOption(BaseModel):
     category: str | None = None
 
 
+class FoodSearchResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    items: list[FoodMatchOption] = Field(default_factory=list)
+
+
 class FoodAnalysisResponse(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -73,16 +97,22 @@ class FoodAnalysisResponse(BaseModel):
 
 
 class MealCreateRequest(BaseModel):
-    """Log a supported preset, USDA lookup, or user-supplied nutrition values."""
+    """Log a preset, owned custom food, USDA lookup, or user-supplied values."""
 
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
     preset_id: str | None = Field(default=None, min_length=1, max_length=80)
+    custom_food_id: str | None = Field(default=None, pattern=r"^[0-9a-fA-F]{24}$")
     name: str | None = Field(default=None, min_length=1, max_length=400)
     nutrition: NutritionValues | None = None
     data_source: Literal["user_provided", "usda_food_data_central"] = "user_provided"
     fdc_id: int | None = Field(default=None, gt=0)
     serving: FoodServing | None = None
+    photo_id: str | None = Field(
+        default=None,
+        pattern=r"^[0-9a-fA-F]{24}$",
+        description="Optional ID of an owned uploaded food image.",
+    )
     meal_slot: Literal["Breakfast", "Lunch", "Dinner", "Snack"] = "Lunch"
     consumed_at: datetime | None = None
 
@@ -101,6 +131,12 @@ class MealCreateRequest(BaseModel):
 
     @model_validator(mode="after")
     def validate_source(self):
+        if self.custom_food_id:
+            if any(value is not None for value in (self.preset_id, self.name, self.nutrition, self.fdc_id, self.serving)):
+                raise ValueError("When 'custom_food_id' is supplied, omit food and nutrition fields")
+            if self.data_source != "user_provided":
+                raise ValueError("Custom food source is supplied by the server")
+            return self
         if self.preset_id:
             if (
                 self.name is not None
@@ -139,6 +175,39 @@ class MealCreateRequest(BaseModel):
         return self
 
 
+class MealUpdateRequest(BaseModel):
+    """Supported editable fields for an existing owned meal."""
+
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    name: str | None = Field(default=None, min_length=1, max_length=400)
+    meal_slot: Literal["Breakfast", "Lunch", "Dinner", "Snack"] | None = None
+    consumed_at: datetime | None = None
+    nutrition: NutritionValues | None = None
+
+    @field_validator("meal_slot", mode="before")
+    @classmethod
+    def normalize_meal_slot(cls, value):
+        if isinstance(value, str):
+            allowed = {
+                "breakfast": "Breakfast",
+                "lunch": "Lunch",
+                "dinner": "Dinner",
+                "snack": "Snack",
+            }
+            return allowed.get(value.strip().casefold(), value)
+        return value
+
+    @model_validator(mode="after")
+    def validate_partial_update(self):
+        if not self.model_fields_set:
+            raise ValueError("Provide at least one supported meal field to update.")
+        for field_name in self.model_fields_set:
+            if getattr(self, field_name) is None:
+                raise ValueError(f"'{field_name}' cannot be null.")
+        return self
+
+
 class MealResponse(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -149,9 +218,13 @@ class MealResponse(BaseModel):
     consumed_at: datetime
     meal_day: date
     nutrition: NutritionValues
-    data_source: Literal["sample_preset", "user_provided", "usda_food_data_central"]
+    data_source: Literal["sample_preset", "user_provided", "usda_food_data_central", "custom_food"]
     fdc_id: int | None = None
     serving: FoodServing | None = None
+    custom_food_id: str | None = None
+    custom_serving: CustomFoodServing | None = None
+    micronutrients: FoodMicronutrients | None = None
+    photo_id: str | None = None
 
 
 class MealListResponse(BaseModel):
@@ -167,6 +240,26 @@ class DailyNutritionResponse(BaseModel):
     date: date
     meal_count: int
     totals: NutritionValues
+
+
+class DailyNutritionTrendDay(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    date: date
+    meal_count: int = Field(ge=0)
+    totals: NutritionValues
+    has_data: bool
+
+
+class NutritionTrendsResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    start_date: date
+    end_date: date
+    days_count: int = Field(ge=1)
+    logged_days_count: int = Field(ge=0)
+    daily_trends: list[DailyNutritionTrendDay]
+    averages: NutritionValues
 
 
 class NutritionTargets(BaseModel):

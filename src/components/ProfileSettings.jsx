@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { motion } from 'framer-motion';
 import {
   Activity,
@@ -37,14 +37,15 @@ export default function ProfileSettings({
   const [dietaryPreferencesText, setDietaryPreferencesText] = useState((userProfile.dietary_preferences || []).join(', '));
   const [savedSuccess, setSavedSuccess] = useState(false);
   const [formValidationError, setFormValidationError] = useState('');
-
-  useEffect(() => {
+  const [previousUserProfile, setPreviousUserProfile] = useState(userProfile);
+  if (userProfile !== previousUserProfile) {
+    setPreviousUserProfile(userProfile);
     setFormData({
       ...userProfile,
       targets: targetDraftFromProfile(userProfile.targets),
     });
     setDietaryPreferencesText((userProfile.dietary_preferences || []).join(', '));
-  }, [userProfile]);
+  }
 
   const handleGoalSelect = (goalName) => {
     setFormData((previous) => ({ ...previous, goal: goalName }));
